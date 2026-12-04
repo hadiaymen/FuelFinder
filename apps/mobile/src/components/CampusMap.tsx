@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { MapPin } from 'lucide-react-native';
+import Svg, { Rect, Path, Text as SvgText } from 'react-native-svg';
+import { MapPin, Fuel } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 
 export interface CampusLocationItem {
@@ -16,17 +17,13 @@ interface CampusMapProps {
   selectedLocationId: string | null;
   centerLat: number;
   centerLng: number;
-  onSelectLocation: (loc: CampusLocationItem) => void;
-  outOfBoundsTest: boolean;
+  onSelectLocation?: (loc: CampusLocationItem) => void;
+  trackingMode?: boolean;
+  outOfBoundsTest?: boolean;
 }
 
 /**
- * Clean, bright White + Cream campus map following the strict Earthy Luxury Map Design:
- * - Background: #FFFFFF / #E1D4C2
- * - Primary Roads: #E1D4C2, Secondary Roads: #BEB5A9
- * - Map labels & pins: #291C0E with #FFFFFF outline
- * - Selected pin & route: #6E473B
- * - Current location indicator: Espresso center with Taupe outer halo
+ * Exact Stitch 03_home_map_booking & 08_order_tracking bright white & cream campus map.
  */
 export const CampusMap: React.FC<CampusMapProps> = ({
   locations,
@@ -34,53 +31,86 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   centerLat,
   centerLng,
   onSelectLocation,
-  outOfBoundsTest,
+  trackingMode = false,
+  outOfBoundsTest = false,
 }) => {
-  // Project lat/lng around CUSAT SOE center onto clean percentage coordinates
   const project = (lat: number, lng: number) => {
     const dx = (lng - centerLng) / 0.0045;
     const dy = (centerLat - lat) / 0.0045;
-    const leftPct = Math.max(12, Math.min(86, 50 + dx * 42));
-    const topPct = Math.max(16, Math.min(72, 42 + dy * 42));
+    const leftPct = Math.max(14, Math.min(84, 50 + dx * 40));
+    const topPct = Math.max(20, Math.min(46, 33 + dy * 28));
     return { leftPct, topPct };
   };
 
   return (
     <View style={styles.mapCanvas}>
-      {/* Cream Campus Park / SOE Zone Blocks */}
-      <View style={styles.campusZoneA} />
-      <View style={styles.campusZoneB} />
+      <Svg style={StyleSheet.absoluteFill} viewBox="0 0 393 852" preserveAspectRatio="xMidYMid slice">
+        <Rect width="393" height="852" fill="#FFFFFF" />
+        {/* Soft Cream Campus Grounds / Blocks */}
+        <Rect x="28" y="90" width="130" height="92" rx="12" fill="#E1D4C2" fillOpacity={0.45} />
+        <Rect x="215" y="108" width="142" height="110" rx="14" fill="#E1D4C2" fillOpacity={0.5} />
+        <Rect x="34" y="245" width="145" height="120" rx="12" fill="#E1D4C2" fillOpacity={0.4} />
+        <Rect x="225" y="275" width="132" height="95" rx="12" fill="#E1D4C2" fillOpacity={0.45} />
 
-      {/* Main Roads (#E1D4C2) */}
-      <View style={[styles.mainRoadH, { top: '38%' }]} />
-      <View style={[styles.mainRoadV, { left: '48%' }]} />
+        {/* Secondary Campus Roads (#BEB5A9) */}
+        <Path d="M0 198 H393" stroke="#BEB5A9" strokeWidth={6} strokeLinecap="round" />
+        <Path d="M196 0 V560" stroke="#BEB5A9" strokeWidth={6} strokeLinecap="round" />
+        <Path d="M0 392 Q180 375 393 405" stroke="#BEB5A9" strokeWidth={5} strokeLinecap="round" />
 
-      {/* Secondary Roads (#BEB5A9) */}
-      <View style={[styles.secRoadH, { top: '22%' }]} />
-      <View style={[styles.secRoadH, { top: '58%' }]} />
-      <View style={[styles.secRoadV, { left: '26%' }]} />
-      <View style={[styles.secRoadV, { left: '72%' }]} />
+        {/* Primary Campus Roads (#E1D4C2) */}
+        <Path
+          d="M-10 232 C95 228, 175 215, 200 225 C255 245, 315 245, 405 240"
+          stroke="#E1D4C2"
+          strokeWidth={14}
+          strokeLinecap="round"
+        />
+        <Path d="M196 40 V540" stroke="#E1D4C2" strokeWidth={14} strokeLinecap="round" />
 
-      {/* Campus Geofence Ring */}
-      <View style={styles.geofenceRing} />
+        {/* Delivery Route (#6E473B Mocha) */}
+        <Path
+          d="M98 292 L196 292 L196 226 L284 226 L284 176"
+          stroke="#6E473B"
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeDasharray={trackingMode ? undefined : '8 6'}
+        />
 
-      {/* Map Watermark Label */}
-      <Text style={styles.zoneLabel}>CUSAT · SCHOOL OF ENGINEERING</Text>
+        {/* Map Labels (#291C0E Espresso) */}
+        <SvgText x="48" y="142" fill="#291C0E" fontSize="11" fontWeight="600" opacity={0.75}>
+          CS &amp; IT BLOCK
+        </SvgText>
+        <SvgText x="234" y="156" fill="#291C0E" fontSize="11" fontWeight="600" opacity={0.75}>
+          SOE MAIN BLOCK
+        </SvgText>
+        <SvgText x="52" y="318" fill="#291C0E" fontSize="11" fontWeight="600" opacity={0.75}>
+          MECH PARKING
+        </SvgText>
+        <SvgText x="236" y="328" fill="#291C0E" fontSize="11" fontWeight="600" opacity={0.75}>
+          AMENITY CENTRE
+        </SvgText>
+      </Svg>
 
-      {/* Current Location Indicator (Espresso centre + Taupe outer halo) */}
-      <View style={[styles.currentHalo, { left: '48%', top: '42%' }]}>
-        <View style={styles.currentCore} />
-      </View>
+      {/* Dispatch Bay / Current Location */}
+      {trackingMode ? (
+        <View style={[styles.dispatchPin, { left: '24%', top: '34%' }]}>
+          <Fuel size={15} color={Colors.cream} />
+        </View>
+      ) : (
+        <View style={[styles.currentHalo, { left: '25%', top: '34%' }]}>
+          <View style={styles.currentCore} />
+        </View>
+      )}
 
-      {/* Campus Delivery Pins */}
-      {locations.map((loc) => {
+      {/* Campus Location Pins */}
+      {locations.slice(0, 5).map((loc) => {
         const { leftPct, topPct } = project(loc.latitude, loc.longitude);
         const isSelected = loc.id === selectedLocationId && !outOfBoundsTest;
 
         return (
           <Pressable
             key={loc.id}
-            onPress={() => onSelectLocation(loc)}
+            onPress={() => onSelectLocation?.(loc)}
             style={[
               styles.pinWrap,
               {
@@ -90,179 +120,113 @@ export const CampusMap: React.FC<CampusMapProps> = ({
               },
             ]}
           >
+            {isSelected ? (
+              <View style={styles.selectedLabelPill}>
+                <Text style={styles.selectedLabelText} numberOfLines={1}>
+                  {loc.name}
+                </Text>
+              </View>
+            ) : null}
             <View
               style={[
                 styles.pinCircle,
-                {
-                  backgroundColor: isSelected ? Colors.mocha : Colors.espresso,
-                  transform: [{ scale: isSelected ? 1.15 : 1 }],
-                },
+                isSelected ? styles.pinCircleSelected : styles.pinCircleDefault,
               ]}
             >
-              <MapPin size={14} color={Colors.cream} />
-            </View>
-            <View style={[styles.pinLabelPill, isSelected && styles.pinLabelSelected]}>
-              <Text
-                style={[styles.pinLabelText, isSelected && { color: Colors.cream }]}
-                numberOfLines={1}
-              >
-                {loc.name}
-              </Text>
+              <MapPin size={isSelected ? 17 : 14} color={Colors.cream} />
             </View>
           </Pressable>
         );
       })}
-
-      {/* Out-of-boundary marker when testing geofence rejection */}
-      {outOfBoundsTest ? (
-        <View style={[styles.pinWrap, { left: '84%', top: '14%', zIndex: 25 }]}>
-          <View style={[styles.pinCircle, { backgroundColor: Colors.mocha }]}>
-            <MapPin size={14} color={Colors.cream} />
-          </View>
-          <View style={[styles.pinLabelPill, { backgroundColor: Colors.mocha }]}>
-            <Text style={[styles.pinLabelText, { color: Colors.cream }]}>Outside CUSAT</Text>
-          </View>
-        </View>
-      ) : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   mapCanvas: {
-    flex: 1,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: Colors.white,
-    position: 'relative',
     overflow: 'hidden',
-  },
-  campusZoneA: {
-    position: 'absolute',
-    left: '14%',
-    top: '18%',
-    width: '32%',
-    height: '24%',
-    borderRadius: 20,
-    backgroundColor: 'rgba(225, 212, 194, 0.35)',
-  },
-  campusZoneB: {
-    position: 'absolute',
-    right: '12%',
-    top: '42%',
-    width: '30%',
-    height: '22%',
-    borderRadius: 20,
-    backgroundColor: 'rgba(225, 212, 194, 0.28)',
-  },
-  mainRoadH: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 12,
-    backgroundColor: Colors.cream,
-  },
-  mainRoadV: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 12,
-    backgroundColor: Colors.cream,
-  },
-  secRoadH: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 5,
-    backgroundColor: Colors.warmGrey,
-    opacity: 0.45,
-  },
-  secRoadV: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 5,
-    backgroundColor: Colors.warmGrey,
-    opacity: 0.45,
-  },
-  geofenceRing: {
-    position: 'absolute',
-    left: '10%',
-    top: '12%',
-    width: '80%',
-    height: '62%',
-    borderRadius: 999,
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    borderColor: Colors.taupe,
-    opacity: 0.55,
-  },
-  zoneLabel: {
-    position: 'absolute',
-    top: '46%',
-    left: 0,
-    right: 0,
-    textAlign: 'center',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.8,
-    color: Colors.espresso,
-    opacity: 0.35,
   },
   currentHalo: {
     position: 'absolute',
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: 'rgba(167, 141, 120, 0.35)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: -14,
-    marginTop: -14,
+    marginLeft: -18,
+    marginTop: -18,
     zIndex: 15,
   },
   currentCore: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
     backgroundColor: Colors.espresso,
     borderWidth: 2,
     borderColor: Colors.white,
   },
+  dispatchPin: {
+    position: 'absolute',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.espresso,
+    borderWidth: 2,
+    borderColor: Colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: -16,
+    marginTop: -16,
+    zIndex: 15,
+  },
   pinWrap: {
     position: 'absolute',
     alignItems: 'center',
-    marginLeft: -40,
+    marginLeft: -45,
     marginTop: -22,
-    width: 84,
+    width: 90,
+  },
+  selectedLabelPill: {
+    backgroundColor: Colors.espresso,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.4)',
+    marginBottom: 4,
+  },
+  selectedLabelText: {
+    color: Colors.cream,
+    fontSize: 10,
+    fontWeight: '700',
   },
   pinCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 2.5,
+    borderWidth: 2,
     borderColor: Colors.white,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: Colors.espresso,
-    shadowOpacity: 0.22,
+    shadowOpacity: 0.28,
     shadowRadius: 6,
-    elevation: 4,
+    elevation: 5,
   },
-  pinLabelPill: {
-    marginTop: 3,
-    backgroundColor: Colors.white,
-    borderWidth: 1,
-    borderColor: Colors.warmGrey,
-    borderRadius: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+  pinCircleDefault: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Colors.espresso,
   },
-  pinLabelSelected: {
+  pinCircleSelected: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: Colors.mocha,
-    borderColor: Colors.mocha,
-  },
-  pinLabelText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: Colors.espresso,
   },
 });

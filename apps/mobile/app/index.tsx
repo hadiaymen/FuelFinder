@@ -8,16 +8,15 @@ import { Colors } from '../src/theme/colors';
 export default function SplashScreen() {
   const router = useRouter();
   const { user, loading } = useAuth();
-  const pulse = useRef(new Animated.Value(0.65)).current;
+  const reveal = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 750, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0.65, duration: 750, useNativeDriver: true }),
-      ])
-    ).start();
-  }, [pulse]);
+    Animated.timing(reveal, {
+      toValue: 1,
+      duration: 650,
+      useNativeDriver: true,
+    }).start();
+  }, [reveal]);
 
   useEffect(() => {
     if (loading) return;
@@ -29,24 +28,46 @@ export default function SplashScreen() {
       } else {
         router.replace('/(app)');
       }
-    }, 900);
+    }, 950);
     return () => clearTimeout(timer);
   }, [loading, user, router]);
 
   return (
     <View style={styles.container}>
-      <Animated.View style={[styles.center, { opacity: pulse }]}>
-        <CampusLogo size={84} variant="dark" />
-        <Text style={styles.brand}>CAMPUS FUEL</Text>
-        <Text style={styles.tagline}>Fuel when you need it.</Text>
+      {/* Top subtle campus restriction pill (Stitch 01_splash_screen) */}
+      <Animated.View style={[styles.topPill, { opacity: reveal }]}>
+        <View style={styles.pillDot} />
+        <Text style={styles.pillText}>CUSAT SOE</Text>
       </Animated.View>
 
-      <View style={styles.footer}>
-        <View style={styles.loaderTrack}>
-          <Animated.View style={[styles.loaderFill, { opacity: pulse }]} />
+      {/* Centre Brand Mark & Wordmark */}
+      <Animated.View
+        style={[
+          styles.center,
+          {
+            opacity: reveal,
+            transform: [
+              {
+                translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }),
+              },
+            ],
+          },
+        ]}
+      >
+        <CampusLogo size={96} variant="dark" />
+        <View style={styles.wordmarkBlock}>
+          <Text style={styles.brand}>CAMPUS FUEL</Text>
+          <Text style={styles.subBrand}>Campus-restricted petrol delivery</Text>
         </View>
-        <Text style={styles.modeText}>SIMULATED DEMO ENVIRONMENT</Text>
-      </View>
+      </Animated.View>
+
+      {/* Bottom Tagline & Subtle Liquid Glass Progress Bar */}
+      <Animated.View style={[styles.footer, { opacity: reveal }]}>
+        <View style={styles.loaderTrack}>
+          <View style={styles.loaderFill} />
+        </View>
+        <Text style={styles.tagline}>Fuel when you need it.</Text>
+      </Animated.View>
     </View>
   );
 }
@@ -56,49 +77,38 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.espresso,
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+    paddingVertical: 40,
   },
-  center: {
+  topPill: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: Colors.darkSurfaceContainer,
+    borderWidth: 1,
+    borderColor: 'rgba(167, 141, 120, 0.25)',
+    marginTop: 12,
   },
-  brand: {
-    fontSize: 28,
-    fontWeight: '800',
-    letterSpacing: 3,
-    color: Colors.cream,
-    marginTop: 8,
-  },
-  tagline: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: Colors.taupe,
-    letterSpacing: 0.4,
-  },
-  footer: {
-    position: 'absolute',
-    bottom: 52,
-    alignItems: 'center',
-    gap: 10,
-  },
+  pillDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Colors.taupe },
+  pillText: { fontSize: 11, fontWeight: '700', letterSpacing: 1.2, color: Colors.taupe },
+  center: { alignItems: 'center', gap: 22 },
+  wordmarkBlock: { alignItems: 'center', gap: 6 },
+  brand: { fontSize: 30, fontWeight: '800', letterSpacing: 1.2, color: Colors.cream },
+  subBrand: { fontSize: 14, color: Colors.taupe, fontWeight: '500' },
+  footer: { alignItems: 'center', gap: 14, marginBottom: 12 },
   loaderTrack: {
-    width: 120,
-    height: 3,
+    width: 112,
+    height: 4,
     borderRadius: 2,
-    backgroundColor: Colors.mocha,
+    backgroundColor: Colors.darkSurfaceContainer,
+    borderWidth: 1,
+    borderColor: 'rgba(110, 71, 59, 0.35)',
     overflow: 'hidden',
   },
-  loaderFill: {
-    width: 64,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: Colors.cream,
-  },
-  modeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-    color: Colors.taupe,
-  },
+  loaderFill: { width: '55%', height: '100%', backgroundColor: Colors.taupe, borderRadius: 2 },
+  tagline: { fontSize: 14, fontWeight: '600', color: Colors.cream, letterSpacing: 0.4 },
 });

@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import Svg, { Path, Circle } from 'react-native-svg';
 import { Colors } from '../theme/colors';
 
 interface CampusLogoProps {
@@ -7,12 +8,11 @@ interface CampusLogoProps {
   variant?: 'dark' | 'light';
 }
 
+/**
+ * Exact Stitch Geometric Fuel-Drop + Mobility Pin Emblem
+ */
 export const CampusLogo: React.FC<CampusLogoProps> = ({ size = 56, variant = 'dark' }) => {
-  const bg = variant === 'dark' ? Colors.espresso : Colors.cream;
-  const outer = variant === 'dark' ? Colors.cream : Colors.espresso;
-  const accent = Colors.mocha;
-  const dot = Colors.taupe;
-
+  const iconSize = Math.round(size * 0.56);
   return (
     <View
       style={[
@@ -21,93 +21,40 @@ export const CampusLogo: React.FC<CampusLogoProps> = ({ size = 56, variant = 'da
           width: size,
           height: size,
           borderRadius: Math.round(size * 0.28),
-          backgroundColor: bg,
-          borderColor: variant === 'dark' ? Colors.mocha : Colors.warmGrey,
+          backgroundColor: variant === 'dark' ? Colors.darkSurfaceContainer : Colors.cream,
+          borderColor: variant === 'dark' ? 'rgba(110, 71, 59, 0.55)' : Colors.warmGrey,
         },
       ]}
     >
-      <View
-        style={[
-          styles.triangleOuter,
-          {
-            borderBottomColor: outer,
-            borderBottomWidth: size * 0.48,
-            borderLeftWidth: size * 0.28,
-            borderRightWidth: size * 0.28,
-          },
-        ]}
-      />
-      <View
-        style={[
-          styles.triangleInner,
-          {
-            borderBottomColor: accent,
-            borderBottomWidth: size * 0.24,
-            borderLeftWidth: size * 0.14,
-            borderRightWidth: size * 0.14,
-            bottom: size * 0.24,
-          },
-        ]}
-      />
-      <View
-        style={[
-          styles.pinDot,
-          {
-            backgroundColor: dot,
-            width: Math.max(5, size * 0.11),
-            height: Math.max(5, size * 0.11),
-            borderRadius: size * 0.1,
-            top: size * 0.23,
-          },
-        ]}
-      />
+      <View style={styles.sheen} pointerEvents="none" />
+      <Svg width={iconSize} height={iconSize} viewBox="0 0 52 52" fill="none">
+        <Path
+          d="M26 5C26 5 11 21.4 11 31.5C11 39.7843 17.7157 46.5 26 46.5C34.2843 46.5 41 39.7843 41 31.5C41 21.4 26 5 26 5Z"
+          fill="#6E473B"
+          stroke="#E1D4C2"
+          strokeWidth={2.2}
+        />
+        <Circle cx={26} cy={31} r={6.5} fill="#291C0E" stroke="#A78D78" strokeWidth={2} />
+        <Circle cx={26} cy={31} r={2.5} fill="#E1D4C2" />
+      </Svg>
     </View>
   );
 };
-
-export const BrandWordmark: React.FC<{ dark?: boolean }> = ({ dark = false }) => (
-  <View style={styles.wordmarkRow}>
-    <Text style={[styles.wordmark, { color: dark ? Colors.cream : Colors.espresso }]}>
-      CAMPUS FUEL
-    </Text>
-  </View>
-);
 
 const styles = StyleSheet.create({
   container: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
+    borderWidth: 1,
     position: 'relative',
     overflow: 'hidden',
   },
-  triangleOuter: {
-    width: 0,
-    height: 0,
-    backgroundColor: 'transparent',
-    borderStyle: 'solid',
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-  },
-  triangleInner: {
+  sheen: {
     position: 'absolute',
-    width: 0,
-    height: 0,
-    backgroundColor: 'transparent',
-    borderStyle: 'solid',
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-  },
-  pinDot: {
-    position: 'absolute',
-  },
-  wordmarkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  wordmark: {
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: 1.6,
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '45%',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
   },
 });

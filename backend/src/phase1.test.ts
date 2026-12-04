@@ -1,10 +1,13 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { PNG } from 'pngjs';
+import jsQR from 'jsqr';
 import { createApp } from './app';
 import { calculateOrderPrice } from './lib/pricing';
 import { validateCampusGeofence } from './lib/geofence';
 import { prisma } from './lib/prisma';
+import { exportDistributionAssets } from './services/qr.service';
 
 const app = createApp();
 const server = http.createServer(app);
@@ -189,4 +192,20 @@ test('phone-only student register, admin approval, cash order with 4-digit PIN &
   // Clean up test order & user
   await prisma.order.delete({ where: { id: orderData.order.id } });
   await prisma.user.delete({ where: { id: regData.user.id } });
+});
+
+test('QR distribution: exports PNG/SVG/PDF and decodes PNG back to https://campusfuel.app', async () => {
+  const { targetUrl, pngPath, svgPath, pdfPath } = await exportDistributionAssets();
+  assert.equal(targetUrl, 'https://campusfuel.app');
+
+  const res = await fetch(`${baseUrl}/api/public/qr/png`);
+  assert.equal(res.status, 200);
+  const arrBuf = await res.arrayBuffer();
+  const png = PNG.sync.read(Buffer.from(arrBuf));
+  const decoded = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
+  assert.ok(decoded, 'QR PNG must decode cleanly');
+  assert.equal(decoded.data, 'https://campusfuel.app');
+  assert.ok(pngPath.endsWith('campusfuel-qr.png'));
+  assert.ok(svgPath.endsWith('campusfuel-qr.svg'));
+  assert.ok(pdfPath.endsWith('campusfuel-poster.pdf'));
 });
