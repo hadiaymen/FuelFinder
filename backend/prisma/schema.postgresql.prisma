@@ -25,6 +25,8 @@ model User {
   deliveryOperator   DeliveryOperator?
   statusChanges      OrderStatusHistory[]
   auditLogs          AuditLog[]
+  pushSubscriptions  PushSubscription[]
+  pushLogs           PushNotificationLog[]
 
   @@index([role])
   @@map("users")
@@ -360,4 +362,38 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+// 18. Web Push Subscriptions
+model PushSubscription {
+  id         String   @id @default(cuid())
+  userId     String
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  deviceInfo String?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+  @@map("push_subscriptions")
+}
+
+// 19. Push Notification Logs (Duplicate Prevention)
+model PushNotificationLog {
+  id        String   @id @default(cuid())
+  userId    String
+  orderId   String
+  eventKey  String
+  status    String   @default("SENT") // SENT | FAILED
+  lastError String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, orderId, eventKey])
+  @@map("push_notification_logs")
 }

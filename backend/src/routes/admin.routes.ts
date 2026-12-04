@@ -5,6 +5,7 @@ import { prisma } from '../lib/prisma';
 import { AppError } from '../middleware/errorHandler';
 import { recordAuditLog } from '../services/audit.service';
 import { notifyAdminsOfNewOrder } from '../services/telegram.service';
+import { sendOrderPushNotification } from '../services/push.service';
 
 export const adminRouter = Router();
 
@@ -109,7 +110,10 @@ adminRouter.patch('/orders/:id/status', async (req: Request, res: Response, next
     if (!admin) throw new AppError('Administrator profile not found', 403);
 
     const orderId = String(req.params.id);
-    const existing = await prisma.order.findUnique({ where: { id: orderId } });
+    const existing = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { student: true },
+    });
     if (!existing) throw new AppError('Order not found', 404);
 
     if (parsed.status === 'COMPLETED') {
@@ -149,6 +153,14 @@ adminRouter.patch('/orders/:id/status', async (req: Request, res: Response, next
       ipAddress: req.ip,
     });
 
+    sendOrderPushNotification({
+      userId: existing.student.userId,
+      orderId: updated.id,
+      orderCode: updated.orderCode,
+      status: updated.status,
+      deliveryLocationName: updated.deliveryLocationName,
+    }).catch(() => {});
+
     res.json({ order: updated });
   } catch (err) {
     next(err);
@@ -161,7 +173,10 @@ adminRouter.post('/orders/:id/collect-cash', async (req: Request, res: Response,
     if (!admin) throw new AppError('Administrator profile not found', 403);
 
     const orderId = String(req.params.id);
-    const existing = await prisma.order.findUnique({ where: { id: orderId } });
+    const existing = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { student: true },
+    });
     if (!existing) throw new AppError('Order not found', 404);
     if (existing.paymentMethod !== 'CASH') {
       throw new AppError('Only cash orders can use cash collection confirmation', 400);

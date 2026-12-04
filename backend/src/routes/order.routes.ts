@@ -8,6 +8,7 @@ import { calculateOrderPrice } from '../lib/pricing';
 import { buildGoogleMapsUrl, validateCampusGeofence } from '../lib/geofence';
 import { recordAuditLog } from '../services/audit.service';
 import { notifyAdminsOfNewOrder } from '../services/telegram.service';
+import { sendOrderPushNotification } from '../services/push.service';
 
 export const orderRouter = Router();
 
@@ -228,6 +229,16 @@ orderRouter.post('/', requireApprovedStudent, async (req: Request, res: Response
       console.warn('[TelegramNotifyError]', err);
     });
 
+    sendOrderPushNotification({
+      userId: req.user!.id,
+      orderId: order.id,
+      orderCode: order.orderCode,
+      status: order.status,
+      deliveryLocationName: order.deliveryLocationName,
+    }).catch((err) => {
+      console.warn('[PushNotifyError]', err);
+    });
+
     res.status(201).json({ order });
   } catch (err) {
     next(err);
@@ -305,6 +316,14 @@ orderRouter.post('/:id/cancel', requireApprovedStudent, async (req: Request, res
       },
       include: { items: true, payment: true, statusHistory: { orderBy: { createdAt: 'asc' } } },
     });
+
+    sendOrderPushNotification({
+      userId: req.user!.id,
+      orderId: updated.id,
+      orderCode: updated.orderCode,
+      status: updated.status,
+      deliveryLocationName: updated.deliveryLocationName,
+    }).catch(() => {});
 
     res.json({ order: updated });
   } catch (err) {

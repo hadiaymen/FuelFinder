@@ -9,6 +9,7 @@ import { publicRouter } from './routes/public.routes';
 import { adminRouter } from './routes/admin.routes';
 import { orderRouter } from './routes/order.routes';
 import { paymentRouter } from './routes/payment.routes';
+import { notificationRouter } from './routes/notification.routes';
 
 export function createApp() {
   const app = express();
@@ -38,6 +39,7 @@ export function createApp() {
   app.use('/api/public', publicRouter);
   app.use('/api/orders', orderRouter);
   app.use('/api/payments', paymentRouter);
+  app.use('/api/notifications', notificationRouter);
   app.use('/api/admin', adminRouter);
 
   app.use(errorHandler);

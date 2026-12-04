@@ -194,9 +194,9 @@ test('phone-only student register, admin approval, cash order with 4-digit PIN &
   await prisma.user.delete({ where: { id: regData.user.id } });
 });
 
-test('QR distribution: exports PNG/SVG/PDF and decodes PNG back to https://campusfuel.app', async () => {
+test('QR distribution: exports PNG/SVG/PDF and decodes PNG back to https://campusfuel.app/download', async () => {
   const { targetUrl, pngPath, svgPath, pdfPath } = await exportDistributionAssets();
-  assert.equal(targetUrl, 'https://campusfuel.app');
+  assert.equal(targetUrl, 'https://campusfuel.app/download');
 
   const res = await fetch(`${baseUrl}/api/public/qr/png`);
   assert.equal(res.status, 200);
@@ -204,7 +204,7 @@ test('QR distribution: exports PNG/SVG/PDF and decodes PNG back to https://campu
   const png = PNG.sync.read(Buffer.from(arrBuf));
   const decoded = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
   assert.ok(decoded, 'QR PNG must decode cleanly');
-  assert.equal(decoded.data, 'https://campusfuel.app');
+  assert.equal(decoded.data, 'https://campusfuel.app/download');
   assert.ok(pngPath.endsWith('campusfuel-qr.png'));
   assert.ok(svgPath.endsWith('campusfuel-qr.svg'));
   assert.ok(pdfPath.endsWith('campusfuel-poster.pdf'));

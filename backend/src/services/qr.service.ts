@@ -3,7 +3,7 @@ import fs from 'fs';
 import QRCode from 'qrcode';
 import PDFDocument from 'pdfkit';
 
-const PRODUCTION_APP_URL = process.env.PRODUCTION_APP_URL || 'https://campusfuel.app';
+const PRODUCTION_APP_URL = process.env.PRODUCTION_APP_URL || 'https://campusfuel.app/download';
 const DIST_DIR = path.resolve(__dirname, '../../../distribution');
 
 export function getValidatedProductionUrl(): string {
