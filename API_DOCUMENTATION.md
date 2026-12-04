@@ -8,8 +8,8 @@ Authentication: Bearer JWT (`Authorization: Bearer <token>`)
 ## 1. Authentication & Profile (`/api/auth`)
 | Method | Endpoint | Access | Description |
 |--------|----------|--------|-------------|
-| POST | `/api/auth/register` | Public | Register student account (college email, student ID, phone, password) |
-| POST | `/api/auth/login` | Public | Login for students, admins, and delivery operators |
+| POST | `/api/auth/register` | Public | Register student account using mobile number, full name, and password (optional vehicle/college email) |
+| POST | `/api/auth/login` | Public | Login using mobile number (or admin email) and password |
 | GET | `/api/auth/me` | Authenticated | Get current user, role, and verification status |
 | PATCH | `/api/auth/profile` | Authenticated | Update phone, full name, or vehicle number |
 
@@ -40,7 +40,8 @@ Authentication: Bearer JWT (`Authorization: Bearer <token>`)
 |--------|----------|--------|-------------|
 | GET | `/api/admin/overview` | Admin | Real DB counts, revenue, litres, today's orders, payment stats |
 | GET | `/api/admin/orders` | Admin | Filterable order list (status, date, search) |
-| PATCH | `/api/admin/orders/:id/status` | Admin | Accept, reject, assign delivery, progress status (with audit log) |
+| PATCH | `/api/admin/orders/:id/status` | Admin | Accept, reject, start delivery, or complete order (requires 4-digit `deliveryPin` on completion; audit logged) |
+| POST | `/api/admin/orders/:id/collect-cash` | Admin | Confirm cash collection (`CASH_COLLECTED`) and generate receipt number |
 | GET | `/api/admin/students` | Admin | List student registrations by verification status |
 | PATCH | `/api/admin/students/:id/verify` | Admin | Approve or reject a student registration |
 | GET/PUT | `/api/admin/pricing` | Admin | View/create price configuration, quantity options, delivery charges |

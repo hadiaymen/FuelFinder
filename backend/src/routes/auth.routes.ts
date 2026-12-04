@@ -8,11 +8,11 @@ export const authRouter = Router();
 
 const registerSchema = z.object({
   fullName: z.string().min(2).max(80),
-  email: z.string().email(),
   phone: z.string().min(8).max(16),
   password: z.string().min(6).max(100),
-  collegeEmail: z.string().email(),
-  studentIdNumber: z.string().min(3).max(40),
+  email: z.string().email().optional(),
+  collegeEmail: z.string().email().optional(),
+  studentIdNumber: z.string().max(40).optional(),
   department: z.string().max(60).optional(),
   yearOfStudy: z.string().max(20).optional(),
   vehicleNumber: z.string().max(20).optional(),

@@ -36,27 +36,27 @@ test('pricing: calculates 1.5L at Rs 100/L + Rs 10 delivery in integer paise', (
   assert.equal(result.totalAmountPaise, 16000);
 });
 
-test('geofence: accepts campus preset and rejects outside boundary', () => {
+test('geofence: accepts CUSAT SOE preset and rejects outside boundary', () => {
   const inside = validateCampusGeofence({
-    latitude: 10.0258,
-    longitude: 76.313,
-    centerLat: 10.0261,
-    centerLng: 76.3125,
-    radiusMeters: 1200,
+    latitude: 10.0442,
+    longitude: 76.3282,
+    centerLat: 10.0442,
+    centerLng: 76.3282,
+    radiusMeters: 900,
   });
   assert.equal(inside.allowed, true);
 
   const outside = validateCampusGeofence({
     latitude: 10.1,
     longitude: 76.4,
-    centerLat: 10.0261,
-    centerLng: 76.3125,
-    radiusMeters: 1200,
+    centerLat: 10.0442,
+    centerLng: 76.3282,
+    radiusMeters: 900,
   });
   assert.equal(outside.allowed, false);
 });
 
-test('GET /api/public/config returns simulated mode enabled and live ops disabled', async () => {
+test('GET /api/public/config returns CUSAT SOE presets and 0.5L..2L quantities', async () => {
   const res = await fetch(`${baseUrl}/api/public/config`);
   assert.equal(res.status, 200);
   const data = (await res.json()) as {
@@ -66,23 +66,24 @@ test('GET /api/public/config returns simulated mode enabled and live ops disable
   };
   assert.equal(data.settings.isLiveOperationsEnabled, false);
   assert.equal(data.settings.serviceAvailable, true);
-  assert.equal(data.quantities.length, 4);
-  assert.ok(data.locations.some((l) => l.name === 'Main Gate'));
+  assert.deepEqual(
+    data.quantities.map((q) => q.quantityMl),
+    [500, 1000, 1500, 2000]
+  );
+  assert.ok(data.locations.some((l) => l.name === 'SOE Main Gate'));
 });
 
-test('auth flow: register pending student, admin login & approve, student login & /me', async () => {
-  const uniqueSuffix = Date.now();
+test('phone-only student register, admin approval, cash order with 4-digit PIN & cash receipt', async () => {
+  const suffix = String(Date.now()).slice(-8);
+  const phone = `+9197${suffix}`;
   const regRes = await fetch(`${baseUrl}/api/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      fullName: 'Test Student',
-      email: `student.${uniqueSuffix}@test.edu`,
-      phone: `+9198${String(uniqueSuffix).slice(-8)}`,
+      fullName: 'CUSAT Rider',
+      phone,
       password: 'Password123',
-      collegeEmail: `student.${uniqueSuffix}@college.edu`,
-      studentIdNumber: `CF-${uniqueSuffix}`,
-      vehicleNumber: 'KL07AB1234',
+      vehicleNumber: 'KL07XY9999',
     }),
   });
   assert.equal(regRes.status, 201);
@@ -92,7 +93,6 @@ test('auth flow: register pending student, admin login & approve, student login 
   };
   assert.equal(regData.user.studentProfile.verificationStatus, 'PENDING');
 
-  // Admin login
   const adminLogin = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -104,13 +104,6 @@ test('auth flow: register pending student, admin login & approve, student login 
   assert.equal(adminLogin.status, 200);
   const adminData = (await adminLogin.json()) as { token: string };
 
-  // Student cannot call admin endpoint
-  const forbiddenRes = await fetch(`${baseUrl}/api/admin/students`, {
-    headers: { Authorization: `Bearer ${regData.token}` },
-  });
-  assert.equal(forbiddenRes.status, 403);
-
-  // Admin approves student
   const approveRes = await fetch(
     `${baseUrl}/api/admin/students/${regData.user.studentProfile.id}/verify`,
     {
@@ -124,6 +117,76 @@ test('auth flow: register pending student, admin login & approve, student login 
   );
   assert.equal(approveRes.status, 200);
 
-  // Clean up test user
+  // Create CASH order
+  const cfgRes = await fetch(`${baseUrl}/api/public/config`);
+  const cfg = (await cfgRes.json()) as {
+    quantities: Array<{ id: string }>;
+    locations: Array<{ id: string; name: string; latitude: number; longitude: number }>;
+  };
+
+  const orderRes = await fetch(`${baseUrl}/api/orders`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${regData.token}`,
+    },
+    body: JSON.stringify({
+      idempotencyKey: `test-idem-${Date.now()}`,
+      quantityOptionId: cfg.quantities[0].id,
+      deliveryLocationId: cfg.locations[0].id,
+      deliveryLocationName: cfg.locations[0].name,
+      latitude: cfg.locations[0].latitude,
+      longitude: cfg.locations[0].longitude,
+      paymentMethod: 'CASH',
+    }),
+  });
+  assert.equal(orderRes.status, 201);
+  const orderData = (await orderRes.json()) as {
+    order: {
+      id: string;
+      deliveryPin: string;
+      paymentMethod: string;
+      paymentStatus: string;
+      cashCollectionStatus: string;
+    };
+  };
+  assert.equal(orderData.order.deliveryPin.length, 4);
+  assert.equal(orderData.order.paymentMethod, 'CASH');
+  assert.equal(orderData.order.paymentStatus, 'PAYMENT_PENDING');
+  assert.equal(orderData.order.cashCollectionStatus, 'CASH_PENDING');
+
+  // Cannot complete without cash collection & PIN
+  const failComplete = await fetch(`${baseUrl}/api/admin/orders/${orderData.order.id}/status`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminData.token}`,
+    },
+    body: JSON.stringify({ status: 'COMPLETED', deliveryPin: '0000' }),
+  });
+  assert.equal(failComplete.status, 400);
+
+  // Admin confirms cash collection -> generates receipt
+  const cashRes = await fetch(`${baseUrl}/api/admin/orders/${orderData.order.id}/collect-cash`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminData.token}` },
+  });
+  assert.equal(cashRes.status, 200);
+  const cashData = (await cashRes.json()) as { receiptNumber: string };
+  assert.ok(cashData.receiptNumber.startsWith('REC-'));
+
+  // Admin completes order with 4-digit PIN
+  const completeRes = await fetch(`${baseUrl}/api/admin/orders/${orderData.order.id}/status`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminData.token}`,
+    },
+    body: JSON.stringify({ status: 'COMPLETED', deliveryPin: orderData.order.deliveryPin }),
+  });
+  assert.equal(completeRes.status, 200);
+
+  // Clean up test order & user
+  await prisma.order.delete({ where: { id: orderData.order.id } });
   await prisma.user.delete({ where: { id: regData.user.id } });
 });

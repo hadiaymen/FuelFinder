@@ -1,14 +1,21 @@
-# CAMPUS FUEL — Implementation Tasks Checklist
+# CAMPUS FUEL — Implementation Tasks Checklist (CUSAT SOE Edition)
 
-## PHASE 1 — Foundation
-- [x] Inspect workspace and available dev tools
-- [x] Create `PROJECT_ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `API_DOCUMENTATION.md`, `TASKS.md`
-- [x] Set up `backend/` (Node.js, Express, TypeScript, Socket.IO, Prisma ORM)
-- [x] Define all 17 database models in `prisma/schema.prisma` (+ `schema.postgresql.prisma`)
-- [x] Run initial DB push/migration and seed Primary Admin, Collaborator Admin, demo student, campus locations, quantities, and pricing
-- [x] Implement Authentication, RBAC, student approval gate, and rate limiting
-- [x] Scaffold `apps/mobile/` (Expo + React Native + TypeScript + Expo Router + NativeWind)
-- [x] Test backend TypeScript compilation and authentication API endpoints
+## Design System
+- Earthy Luxury + Liquid Glass 5-Colour System (`#291C0E` Espresso, `#6E473B` Mocha, `#A78D78` Taupe, `#BEB5A9` Warm Grey, `#E1D4C2` Cream, `#FFFFFF` Map/Glass highlights). Zero lime/green.
+
+## Development Priority Order
+- [x] 1. Student login (mobile number only, no mandatory Student ID)
+- [ ] 2. Mobile home screen (Earthy Luxury + white/cream campus map + Liquid Glass nav)
+- [ ] 3. Quantity selection (0.5L, 1L, 1.5L, 2L)
+- [ ] 4. Campus location selection (CUSAT SOE admin-configured boundary & presets)
+- [ ] 5. Price calculation (integer paise)
+- [ ] 6. Checkout and payment selection (UPI Razorpay test mode + Cash pending)
+- [ ] 7. Order creation with 4-digit delivery verification PIN
+- [ ] 8. Telegram notifications to both administrators + retry & dedup logs
+- [ ] 9. Admin order dashboard (10 prioritised sections)
+- [ ] 10. Admin-managed delivery status & cash collection confirmation + receipt
+- [ ] 11. Order history & tracking
+- [ ] 12. Android APK and QR installation page
 
 ## PHASE 2 — Student Application (Android)
 - [ ] Screen 1: Splash screen with custom CAMPUS FUEL logo & tagline

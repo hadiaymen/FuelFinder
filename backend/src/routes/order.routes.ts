@@ -1,11 +1,13 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
+import crypto from 'crypto';
 import { authenticate, requireApprovedStudent } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { AppError } from '../middleware/errorHandler';
 import { calculateOrderPrice } from '../lib/pricing';
 import { buildGoogleMapsUrl, validateCampusGeofence } from '../lib/geofence';
 import { recordAuditLog } from '../services/audit.service';
+import { notifyAdminsOfNewOrder } from '../services/telegram.service';
 
 export const orderRouter = Router();
 
@@ -22,8 +24,12 @@ const createOrderSchema = quoteSchema.extend({
   idempotencyKey: z.string().min(8).max(120),
   deliveryLocationName: z.string().min(2).max(120),
   deliveryInstructions: z.string().max(300).optional(),
-  paymentProvider: z.enum(['SIMULATED', 'RAZORPAY', 'UPI']).default('SIMULATED'),
+  paymentMethod: z.enum(['UPI', 'CASH']).default('UPI'),
 });
+
+function generate4DigitPin(): string {
+  return String(crypto.randomInt(1000, 10000));
+}
 
 async function computeValidatedQuote(input: z.infer<typeof quoteSchema>) {
   const [settings, quantityOption, priceConfig, deliveryCharge, serviceArea] = await Promise.all([
@@ -44,7 +50,7 @@ async function computeValidatedQuote(input: z.infer<typeof quoteSchema>) {
     throw new AppError('Active pricing configuration not found.', 500);
   }
   if (!serviceArea) {
-    throw new AppError('Active campus service area not configured.', 500);
+    throw new AppError('Active CUSAT SOE service area not configured.', 500);
   }
 
   let lat = input.latitude;
@@ -72,7 +78,7 @@ async function computeValidatedQuote(input: z.infer<typeof quoteSchema>) {
 
   if (!geofence.allowed) {
     throw new AppError(
-      geofence.reason || 'Selected location is outside the authorised campus boundary. Please select an authorised campus location.',
+      geofence.reason || 'Selected location is outside the authorised CUSAT SOE campus boundary. Please select an authorised campus location.',
       400,
       { distanceMeters: geofence.distanceMeters, outOfBoundary: true }
     );
@@ -122,7 +128,6 @@ orderRouter.post('/', requireApprovedStudent, async (req: Request, res: Response
     const studentProfile = await prisma.studentProfile.findUnique({ where: { userId: req.user!.id } });
     if (!studentProfile) throw new AppError('Student profile not found', 404);
 
-    // Duplicate submission guard via idempotencyKey
     const existing = await prisma.order.findUnique({
       where: { idempotencyKey: parsed.idempotencyKey },
       include: { items: true, payment: true, statusHistory: { orderBy: { createdAt: 'asc' } } },
@@ -133,16 +138,22 @@ orderRouter.post('/', requireApprovedStudent, async (req: Request, res: Response
     }
 
     const quote = await computeValidatedQuote(parsed);
-    const orderNumber = Math.floor(1000 + Math.random() * 9000);
+    const orderNumber = crypto.randomInt(1000, 9999);
     const orderCode = `#CF${orderNumber}`;
+    const deliveryPin = generate4DigitPin();
     const googleMapsUrl = buildGoogleMapsUrl(quote.latitude, quote.longitude);
     const isSimulatedOrder = !quote.settings.isLiveOperationsEnabled;
-    const isSimPaid = isSimulatedOrder && parsed.paymentProvider === 'SIMULATED';
+
+    const isCash = parsed.paymentMethod === 'CASH';
+    const initialStatus = isCash ? 'ORDER_PLACED' : 'PAYMENT_PENDING';
+    const initialPaymentStatus = 'PAYMENT_PENDING';
+    const initialCashStatus = isCash ? 'CASH_PENDING' : 'NOT_APPLICABLE';
 
     const order = await prisma.order.create({
       data: {
         orderCode,
         idempotencyKey: parsed.idempotencyKey,
+        deliveryPin,
         studentId: studentProfile.id,
         serviceAreaId: quote.serviceArea.id,
         deliveryLocationId: parsed.deliveryLocationId ?? null,
@@ -157,8 +168,10 @@ orderRouter.post('/', requireApprovedStudent, async (req: Request, res: Response
         feesPaise: quote.breakdown.feesPaise,
         discountPaise: quote.breakdown.discountPaise,
         totalAmountPaise: quote.breakdown.totalAmountPaise,
-        status: 'ORDER_PLACED',
-        paymentStatus: isSimPaid ? 'SUCCESS' : 'PENDING',
+        status: initialStatus,
+        paymentMethod: parsed.paymentMethod,
+        paymentStatus: initialPaymentStatus,
+        cashCollectionStatus: initialCashStatus,
         isSimulated: isSimulatedOrder,
         googleMapsUrl,
         items: {
@@ -172,20 +185,21 @@ orderRouter.post('/', requireApprovedStudent, async (req: Request, res: Response
         },
         payment: {
           create: {
-            provider: parsed.paymentProvider,
-            method: isSimPaid ? 'SIMULATED_DEMO' : parsed.paymentProvider,
+            provider: isCash ? 'CASH' : 'RAZORPAY_TEST',
+            method: parsed.paymentMethod,
             amountPaise: quote.breakdown.totalAmountPaise,
-            status: isSimPaid ? 'SUCCESS' : 'PENDING',
+            status: 'PAYMENT_PENDING',
             verifiedViaWebhook: false,
-            paidAt: isSimPaid ? new Date() : null,
           },
         },
         statusHistory: {
           create: {
             fromStatus: null,
-            toStatus: 'ORDER_PLACED',
+            toStatus: initialStatus,
             changedByUserId: req.user!.id,
-            note: isSimulatedOrder ? 'Order placed in Simulated/Demo mode' : 'Order placed',
+            note: isCash
+              ? 'Order placed with Cash on Delivery (CASH_PENDING)'
+              : 'Order placed awaiting UPI confirmation',
           },
         },
       },
@@ -201,8 +215,17 @@ orderRouter.post('/', requireApprovedStudent, async (req: Request, res: Response
       action: 'ORDER_CREATED',
       entityType: 'Order',
       entityId: order.id,
-      metadata: { orderCode: order.orderCode, totalAmountPaise: order.totalAmountPaise, isSimulated: order.isSimulated },
+      metadata: {
+        orderCode: order.orderCode,
+        paymentMethod: order.paymentMethod,
+        totalAmountPaise: order.totalAmountPaise,
+        isSimulated: order.isSimulated,
+      },
       ipAddress: req.ip,
+    });
+
+    notifyAdminsOfNewOrder(order.id).catch((err) => {
+      console.warn('[TelegramNotifyError]', err);
     });
 
     res.status(201).json({ order });
@@ -263,7 +286,7 @@ orderRouter.post('/:id/cancel', requireApprovedStudent, async (req: Request, res
     if (!order) throw new AppError('Order not found', 404);
     if (order.student.userId !== req.user!.id) throw new AppError('Access denied', 403);
 
-    if (!['ORDER_PLACED', 'ADMIN_REVIEWING'].includes(order.status)) {
+    if (!['ORDER_PLACED', 'PAYMENT_PENDING', 'ADMIN_REVIEWING'].includes(order.status)) {
       throw new AppError(`Cannot cancel order in status ${order.status}`, 400);
     }
 

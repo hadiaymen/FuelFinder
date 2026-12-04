@@ -4,7 +4,7 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('[Seed] Seeding CAMPUS FUEL database (Simulated/Demo Mode)...');
+  console.log('[Seed] Seeding CAMPUS FUEL (CUSAT SOE — Simulated/Demo Mode)...');
 
   const adminPass = await bcrypt.hash('Admin@1234', 10);
   const studentPass = await bcrypt.hash('Student@1234', 10);
@@ -52,22 +52,22 @@ async function main() {
     },
   });
 
-  // 3. Verified Demo Student
+  // 3. Verified Demo Student (Phone-based login, CUSAT SOE)
   await prisma.user.upsert({
-    where: { email: 'rahul.k@college.edu' },
+    where: { phone: '+919876543210' },
     update: {},
     create: {
-      email: 'rahul.k@college.edu',
+      email: 'rahul.k@cusat.ac.in',
       phone: '+919876543210',
       passwordHash: studentPass,
       fullName: 'Rahul K',
       role: 'STUDENT',
       studentProfile: {
         create: {
-          collegeEmail: 'rahul.k@college.edu',
+          collegeEmail: 'rahul.k@cusat.ac.in',
           collegeEmailVerified: true,
-          studentIdNumber: 'CF2026-001',
-          department: 'Computer Science',
+          institution: 'CUSAT - School of Engineering (SOE)',
+          department: 'Computer Science & Engineering',
           yearOfStudy: '3rd Year',
           vehicleNumber: 'KL07CD1024',
           verificationStatus: 'APPROVED',
@@ -87,63 +87,54 @@ async function main() {
       serviceAvailable: true,
       isLiveOperationsEnabled: false,
       complianceVerified: false,
-      complianceNotes: 'Simulated/Demo mode active. Live dispensing disabled pending regulatory approvals.',
+      complianceNotes: 'CUSAT SOE Simulated/Demo mode active. Live dispensing disabled pending regulatory approvals.',
       operatingHours: '08:00 AM - 08:00 PM',
       telegramEnabled: true,
       updatedByAdminId: primaryUser.administrator?.id,
     },
   });
 
-  // 5. Campus Service Area & Predefined Locations
-  let serviceArea = await prisma.serviceArea.findFirst({ where: { name: 'Main College Campus' } });
-  if (!serviceArea) {
-    serviceArea = await prisma.serviceArea.create({
-      data: {
-        name: 'Main College Campus',
-        centerLat: 10.0261,
-        centerLng: 76.3125,
-        radiusMeters: 1200,
-        restrictedZonesJson: JSON.stringify([
-          { name: 'Chemistry Lab Hazard Zone', lat: 10.0272, lng: 76.3138, radiusMeters: 45 },
-        ]),
-        isActive: true,
-      },
-    });
-  }
+  // 5. CUSAT SOE Campus Service Area (Admin-editable boundary)
+  await prisma.serviceArea.deleteMany({});
+  const serviceArea = await prisma.serviceArea.create({
+    data: {
+      name: 'CUSAT — School of Engineering (SOE)',
+      centerLat: 10.0442,
+      centerLng: 76.3282,
+      radiusMeters: 900,
+      restrictedZonesJson: JSON.stringify([
+        { name: 'SOE Chemical Lab Zone', lat: 10.0451, lng: 76.3292, radiusMeters: 35 },
+      ]),
+      isActive: true,
+    },
+  });
 
   const presetLocations = [
-    { name: 'Main Gate', description: 'Main campus entrance security post', latitude: 10.0245, longitude: 76.3112, sortOrder: 1 },
-    { name: 'College Ground', description: 'Open sports ground parking edge', latitude: 10.0265, longitude: 76.3121, sortOrder: 2 },
-    { name: 'Library', description: 'Central Library cycle & bike stand', latitude: 10.0258, longitude: 76.3130, sortOrder: 3 },
-    { name: 'Academic Block', description: 'Main Academic Block A entrance', latitude: 10.0268, longitude: 76.3129, sortOrder: 4 },
-    { name: 'Hostel', description: 'Men & Women Hostel parking bay', latitude: 10.0279, longitude: 76.3116, sortOrder: 5 },
-    { name: 'Canteen', description: 'Student Canteen two-wheeler zone', latitude: 10.0253, longitude: 76.3119, sortOrder: 6 },
-    { name: 'Parking Area', description: 'Student Two-Wheeler Parking Lot', latitude: 10.0249, longitude: 76.3126, sortOrder: 7 },
+    { name: 'SOE Main Gate', description: 'School of Engineering entrance', latitude: 10.0431, longitude: 76.3274, sortOrder: 1 },
+    { name: 'SOE Parking Area', description: 'Student two-wheeler parking bay', latitude: 10.0439, longitude: 76.3279, sortOrder: 2 },
+    { name: 'SOE Academic Block', description: 'Main SOE academic building', latitude: 10.0445, longitude: 76.3284, sortOrder: 3 },
+    { name: 'CUSAT Central Library', description: 'University Library parking', latitude: 10.0455, longitude: 76.3271, sortOrder: 4 },
+    { name: 'SOE Canteen', description: 'SOE canteen & courtyard', latitude: 10.0437, longitude: 76.3289, sortOrder: 5 },
+    { name: 'University Ground', description: 'CUSAT main sports ground', latitude: 10.0462, longitude: 76.3264, sortOrder: 6 },
+    { name: 'Sanathana Hostel', description: 'Student hostel parking gate', latitude: 10.0468, longitude: 76.3296, sortOrder: 7 },
   ];
 
-  const existingLocs = await prisma.deliveryLocation.count({ where: { serviceAreaId: serviceArea.id } });
-  if (existingLocs === 0) {
-    await prisma.deliveryLocation.createMany({
-      data: presetLocations.map((loc) => ({ ...loc, serviceAreaId: serviceArea.id })),
-    });
-  }
+  await prisma.deliveryLocation.createMany({
+    data: presetLocations.map((loc) => ({ ...loc, serviceAreaId: serviceArea.id })),
+  });
 
-  // 6. Predefined Petrol Quantity Options
-  const quantities = [
-    { label: '1 Litre', quantityMl: 1000, sortOrder: 1 },
-    { label: '1.5 Litres', quantityMl: 1500, sortOrder: 2 },
-    { label: '2 Litres', quantityMl: 2000, sortOrder: 3 },
-    { label: '3 Litres', quantityMl: 3000, sortOrder: 4 },
-  ];
-  for (const q of quantities) {
-    await prisma.petrolQuantityOption.upsert({
-      where: { quantityMl: q.quantityMl },
-      update: {},
-      create: q,
-    });
-  }
+  // 6. Exact Petrol Quantity Options: 0.5L, 1L, 1.5L, 2L
+  await prisma.petrolQuantityOption.deleteMany({});
+  await prisma.petrolQuantityOption.createMany({
+    data: [
+      { label: '0.5 Litres', quantityMl: 500, sortOrder: 1, isActive: true },
+      { label: '1 Litre', quantityMl: 1000, sortOrder: 2, isActive: true },
+      { label: '1.5 Litres', quantityMl: 1500, sortOrder: 3, isActive: true },
+      { label: '2 Litres', quantityMl: 2000, sortOrder: 4, isActive: true },
+    ],
+  });
 
-  // 7. Illustrative Development Pricing (₹100/L = 10000 paise/L, ₹10 delivery = 1000 paise)
+  // 7. Development Pricing (₹100/L = 10000 paise/L, ₹10 delivery = 1000 paise)
   const activePrice = await prisma.priceConfiguration.findFirst({ where: { isActive: true } });
   if (!activePrice) {
     await prisma.priceConfiguration.create({
@@ -162,7 +153,7 @@ async function main() {
   if (!activeDelivery) {
     await prisma.deliveryCharge.create({
       data: {
-        label: 'Standard Campus Delivery',
+        label: 'CUSAT SOE Standard Delivery',
         chargePaise: 1000,
         isActive: true,
       },

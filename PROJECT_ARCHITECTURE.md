@@ -30,6 +30,13 @@ CAMPUS FUEL is a college-restricted, on-demand petrol ordering and delivery plat
                      └────────────────┘
 ```
 
+- **Initial Deployment:** Cochin University of Science and Technology (CUSAT), School of Engineering (SOE) — verified students only, admin-configured & verified service boundary.
+- **Student Auth:** Mobile number + password (no mandatory Student ID).
+- **Quantities:** `0.5 L`, `1 L`, `1.5 L`, `2 L` (admin-toggleable, no manual entry).
+- **Payments:** Two visible checkout methods — **UPI** (Razorpay test mode + server-side signature/webhook verification) and **CASH** (`CASH_PENDING` until an authorised administrator confirms collection and generates a receipt).
+- **Delivery & Verification:** Managed directly by the two administrators (no public driver marketplace in MVP). Every order generates a **4-digit delivery verification PIN** checked by the administrator at handoff.
+- **Visual Design System:** Earthy Luxury + Liquid Glass using strictly `#291C0E` (Espresso), `#6E473B` (Mocha), `#A78D78` (Taupe), `#BEB5A9` (Warm Grey), `#E1D4C2` (Cream), and `#FFFFFF` (map clarity & glass highlights).
+
 ### Architecture Decisions & Tradeoffs
 1. **Backend Framework — Express + TypeScript + Socket.IO:** Chosen over NestJS for a lighter footprint, faster iteration, and zero boilerplate while keeping strict modular separation (`routes/`, `controllers/`, `services/`, `middleware/`, `lib/`).
 2. **Database — Prisma ORM (SQLite for local dev, PostgreSQL for production):** The current development machine does not have `docker` or `psql` installed locally. Using Prisma with SQLite (`dev.db`) enables immediate local migrations, seeding, and real integration tests, while `prisma/schema.postgresql.prisma` and `docker-compose.yml` are provided for production PostgreSQL deployment.

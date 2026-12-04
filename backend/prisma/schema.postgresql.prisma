@@ -34,9 +34,10 @@ model User {
 model StudentProfile {
   id                    String    @id @default(cuid())
   userId                String    @unique
-  collegeEmail          String    @unique
+  collegeEmail          String?   @unique
   collegeEmailVerified  Boolean   @default(false)
-  studentIdNumber       String    @unique
+  studentIdNumber       String?   @unique
+  institution           String    @default("CUSAT - School of Engineering (SOE)")
   department            String?
   yearOfStudy           String?
   vehicleNumber         String?
@@ -186,6 +187,9 @@ model Order {
   id                         String    @id @default(cuid())
   orderCode                  String    @unique
   idempotencyKey             String    @unique
+  deliveryPin                String    // 4-digit OTP-like PIN for delivery verification
+  pinVerifiedAt              DateTime?
+  pinVerifiedByAdminId       String?
   studentId                  String
   deliveryOperatorId         String?
   serviceAreaId              String
@@ -202,7 +206,12 @@ model Order {
   discountPaise              Int       @default(0)
   totalAmountPaise           Int
   status                     String    @default("ORDER_PLACED")
-  paymentStatus              String    @default("PENDING")
+  paymentMethod              String    @default("UPI") // UPI | CASH
+  paymentStatus              String    @default("PAYMENT_PENDING") // PAYMENT_PENDING | PAYMENT_CONFIRMED | PAYMENT_FAILED
+  cashCollectionStatus       String    @default("NOT_APPLICABLE") // NOT_APPLICABLE | CASH_PENDING | CASH_COLLECTED
+  cashCollectedByAdminId     String?
+  cashCollectedAt            DateTime?
+  receiptNumber              String?
   isSimulated                Boolean   @default(true)
   googleMapsUrl              String
   expiresAt                  DateTime?
