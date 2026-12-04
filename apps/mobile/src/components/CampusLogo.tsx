@@ -22,7 +22,7 @@ export const CampusLogo: React.FC<CampusLogoProps> = ({ size = 56, variant = 'da
           height: size,
           borderRadius: Math.round(size * 0.28),
           backgroundColor: variant === 'dark' ? Colors.darkSurfaceContainer : Colors.cream,
-          borderColor: variant === 'dark' ? 'rgba(110, 71, 59, 0.55)' : Colors.warmGrey,
+          borderColor: variant === 'dark' ? Colors.borderMochaStrong : Colors.warmGrey,
         },
       ]}
     >
@@ -30,12 +30,12 @@ export const CampusLogo: React.FC<CampusLogoProps> = ({ size = 56, variant = 'da
       <Svg width={iconSize} height={iconSize} viewBox="0 0 52 52" fill="none">
         <Path
           d="M26 5C26 5 11 21.4 11 31.5C11 39.7843 17.7157 46.5 26 46.5C34.2843 46.5 41 39.7843 41 31.5C41 21.4 26 5 26 5Z"
-          fill="#6E473B"
-          stroke="#E1D4C2"
+          fill={Colors.mocha}
+          stroke={Colors.cream}
           strokeWidth={2.2}
         />
-        <Circle cx={26} cy={31} r={6.5} fill="#291C0E" stroke="#A78D78" strokeWidth={2} />
-        <Circle cx={26} cy={31} r={2.5} fill="#E1D4C2" />
+        <Circle cx={26} cy={31} r={6.5} fill={Colors.espresso} stroke={Colors.taupe} strokeWidth={2} />
+        <Circle cx={26} cy={31} r={2.5} fill={Colors.cream} />
       </Svg>
     </View>
   );
@@ -55,6 +55,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: '45%',
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: Colors.sheenWhite,
   },
 });

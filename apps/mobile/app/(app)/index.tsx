@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -19,25 +19,32 @@ export default function HomeScreen() {
   const router = useRouter();
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  const [configError, setConfigError] = useState<string | null>(null);
   const [selectedQtyId, setSelectedQtyId] = useState<string | null>(null);
   const [selectedLoc, setSelectedLoc] = useState<CampusLocationItem | null>(null);
   const [searchText, setSearchText] = useState('');
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const data = await apiRequest<PublicConfig>('/public/config');
-        setConfig(data);
-        if (data.quantities.length > 0) setSelectedQtyId(data.quantities[2]?.id || data.quantities[0].id);
-        if (data.locations.length > 0) {
-          setSelectedLoc(data.locations[0]);
-          setSearchText(data.locations[0].name);
-        }
-      } finally {
-        setLoading(false);
+  const loadConfig = useCallback(async () => {
+    setLoading(true);
+    setConfigError(null);
+    try {
+      const data = await apiRequest<PublicConfig>('/public/config');
+      setConfig(data);
+      if (data.quantities.length > 0) setSelectedQtyId(data.quantities[2]?.id || data.quantities[0].id);
+      if (data.locations.length > 0) {
+        setSelectedLoc(data.locations[0]);
+        setSearchText(data.locations[0].name);
       }
-    })();
+    } catch (err) {
+      setConfigError(err instanceof Error ? err.message : 'Could not load campus fuel service.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadConfig();
+  }, [loadConfig]);
 
   const selectedQty = useMemo(
     () => config?.quantities.find((q) => q.id === selectedQtyId) || null,
@@ -56,6 +63,18 @@ export default function HomeScreen() {
     return (
       <View style={styles.loadingScreen}>
         <ActivityIndicator size="large" color={Colors.cream} />
+      </View>
+    );
+  }
+
+  if (configError && !config) {
+    return (
+      <View style={styles.errorScreen}>
+        <Text style={styles.errorTitle}>Service unavailable</Text>
+        <Text style={styles.errorText}>{configError}</Text>
+        <Pressable style={styles.retryBtn} onPress={loadConfig}>
+          <Text style={styles.retryBtnText}>Retry</Text>
+        </Pressable>
       </View>
     );
   }
@@ -205,7 +224,12 @@ export default function HomeScreen() {
 
           {/* Primary Cream CTA Button */}
           <Pressable
-            style={({ pressed }) => [styles.orderBtn, pressed && { opacity: 0.92 }]}
+            style={({ pressed }) => [
+              styles.orderBtn,
+              pressed && { opacity: 0.92 },
+              !selectedQtyId && { opacity: 0.5 },
+            ]}
+            disabled={!selectedQtyId}
             onPress={() =>
               router.push({
                 pathname: '/(app)/checkout',
@@ -228,6 +252,24 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.white, position: 'relative' },
   loadingScreen: { flex: 1, backgroundColor: Colors.espresso, alignItems: 'center', justifyContent: 'center' },
+  errorScreen: {
+    flex: 1,
+    backgroundColor: Colors.espresso,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 10,
+  },
+  errorTitle: { fontSize: 20, fontWeight: '800', color: Colors.cream },
+  errorText: { fontSize: 13, color: Colors.taupe, textAlign: 'center', lineHeight: 19 },
+  retryBtn: {
+    backgroundColor: Colors.cream,
+    borderRadius: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 24,
+    marginTop: 8,
+  },
+  retryBtnText: { fontSize: 14, fontWeight: '800', color: Colors.espresso },
   glassDark: {
     backgroundColor: Colors.glassDark,
     borderWidth: 1,
@@ -267,7 +309,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.espresso,
     borderRadius: 28,
     borderWidth: 1,
-    borderColor: 'rgba(167, 141, 120, 0.25)',
+    borderColor: Colors.borderTaupeSoft,
     padding: 16,
     gap: 12,
     shadowColor: Colors.darkSurfaceContainerLow,
@@ -275,14 +317,14 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     elevation: 10,
   },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: 'rgba(167, 141, 120, 0.4)', alignSelf: 'center' },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: Colors.borderTaupe, alignSelf: 'center' },
   sheetHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
   sheetTitle: { fontSize: 22, fontWeight: '800', color: Colors.cream, letterSpacing: -0.3 },
   sheetSub: { fontSize: 13, color: Colors.taupe, marginTop: 2 },
   rateBox: {
     backgroundColor: Colors.darkSurfaceContainer,
     borderWidth: 1,
-    borderColor: 'rgba(110, 71, 59, 0.4)',
+    borderColor: Colors.borderMocha,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -295,7 +337,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.darkSurfaceContainer,
     borderWidth: 1,
-    borderColor: 'rgba(110, 71, 59, 0.4)',
+    borderColor: Colors.borderMocha,
     borderRadius: 12,
     paddingVertical: 10,
     alignItems: 'center',
@@ -312,7 +354,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.darkSurfaceContainer,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(110, 71, 59, 0.3)',
+    borderColor: Colors.borderMochaSoft,
     padding: 12,
     gap: 5,
   },
@@ -321,7 +363,7 @@ const styles = StyleSheet.create({
   summaryVal: { fontSize: 13, color: Colors.cream, fontWeight: '600' },
   summaryTotalRow: {
     borderTopWidth: 1,
-    borderTopColor: 'rgba(110, 71, 59, 0.4)',
+    borderTopColor: Colors.borderMocha,
     paddingTop: 6,
     marginTop: 3,
     flexDirection: 'row',

@@ -23,15 +23,17 @@ export default function HistoryScreen() {
   const { token } = useAuth();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!token) return;
     setRefreshing(true);
+    setLoadError(null);
     try {
       const res = await apiRequest<{ orders: OrderRecord[] }>('/orders/my', {}, token);
       setOrders(res.orders);
-    } catch {
-      // ignore
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Could not load your orders.');
     } finally {
       setRefreshing(false);
     }
@@ -49,6 +51,12 @@ export default function HistoryScreen() {
     >
       <Text style={styles.title}>Order History</Text>
       <Text style={styles.subtitle}>CUSAT SOE · Pull down to refresh</Text>
+
+      {loadError ? (
+        <View style={styles.errorCard}>
+          <Text style={styles.errorText}>{loadError}</Text>
+        </View>
+      ) : null}
 
       {orders.length === 0 ? (
         <View style={styles.emptyCard}>
@@ -88,6 +96,8 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 12, color: Colors.taupe, marginBottom: 6 },
   emptyCard: { backgroundColor: Colors.mocha, borderRadius: 20, padding: 24, alignItems: 'center' },
   emptyText: { color: Colors.cream, fontSize: 14, fontWeight: '600' },
+  errorCard: { backgroundColor: Colors.mocha, borderRadius: 14, padding: 12 },
+  errorText: { color: Colors.cream, fontSize: 13, fontWeight: '600' },
   card: { backgroundColor: Colors.cream, borderRadius: 20, padding: 16, gap: 5 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   code: { fontSize: 16, fontWeight: '800', color: Colors.espresso },

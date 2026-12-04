@@ -45,48 +45,48 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   return (
     <View style={styles.mapCanvas}>
       <Svg style={StyleSheet.absoluteFill} viewBox="0 0 393 852" preserveAspectRatio="xMidYMid slice">
-        <Rect width="393" height="852" fill="#FFFFFF" />
+        <Rect width="393" height="852" fill={Colors.white} />
         {/* Soft Cream Campus Grounds / Blocks */}
-        <Rect x="28" y="90" width="130" height="92" rx="12" fill="#E1D4C2" fillOpacity={0.45} />
-        <Rect x="215" y="108" width="142" height="110" rx="14" fill="#E1D4C2" fillOpacity={0.5} />
-        <Rect x="34" y="245" width="145" height="120" rx="12" fill="#E1D4C2" fillOpacity={0.4} />
-        <Rect x="225" y="275" width="132" height="95" rx="12" fill="#E1D4C2" fillOpacity={0.45} />
+        <Rect x="28" y="90" width="130" height="92" rx="12" fill={Colors.cream} fillOpacity={0.45} />
+        <Rect x="215" y="108" width="142" height="110" rx="14" fill={Colors.cream} fillOpacity={0.5} />
+        <Rect x="34" y="245" width="145" height="120" rx="12" fill={Colors.cream} fillOpacity={0.4} />
+        <Rect x="225" y="275" width="132" height="95" rx="12" fill={Colors.cream} fillOpacity={0.45} />
 
-        {/* Secondary Campus Roads (#BEB5A9) */}
-        <Path d="M0 198 H393" stroke="#BEB5A9" strokeWidth={6} strokeLinecap="round" />
-        <Path d="M196 0 V560" stroke="#BEB5A9" strokeWidth={6} strokeLinecap="round" />
-        <Path d="M0 392 Q180 375 393 405" stroke="#BEB5A9" strokeWidth={5} strokeLinecap="round" />
+        {/* Secondary Campus Roads (Warm Grey) */}
+        <Path d="M0 198 H393" stroke={Colors.warmGrey} strokeWidth={6} strokeLinecap="round" />
+        <Path d="M196 0 V560" stroke={Colors.warmGrey} strokeWidth={6} strokeLinecap="round" />
+        <Path d="M0 392 Q180 375 393 405" stroke={Colors.warmGrey} strokeWidth={5} strokeLinecap="round" />
 
-        {/* Primary Campus Roads (#E1D4C2) */}
+        {/* Primary Campus Roads (Cream) */}
         <Path
           d="M-10 232 C95 228, 175 215, 200 225 C255 245, 315 245, 405 240"
-          stroke="#E1D4C2"
+          stroke={Colors.cream}
           strokeWidth={14}
           strokeLinecap="round"
         />
-        <Path d="M196 40 V540" stroke="#E1D4C2" strokeWidth={14} strokeLinecap="round" />
+        <Path d="M196 40 V540" stroke={Colors.cream} strokeWidth={14} strokeLinecap="round" />
 
-        {/* Delivery Route (#6E473B Mocha) */}
+        {/* Delivery Route (Mocha) */}
         <Path
           d="M98 292 L196 292 L196 226 L284 226 L284 176"
-          stroke="#6E473B"
+          stroke={Colors.mocha}
           strokeWidth={4.5}
           strokeLinecap="round"
           strokeLinejoin="round"
           strokeDasharray={trackingMode ? undefined : '8 6'}
         />
 
-        {/* Map Labels (#291C0E Espresso) */}
-        <SvgText x="48" y="142" fill="#291C0E" fontSize="11" fontWeight="600" opacity={0.75}>
+        {/* Map Labels (Espresso) */}
+        <SvgText x="48" y="142" fill={Colors.espresso} fontSize="11" fontWeight="600" opacity={0.75}>
           CS &amp; IT BLOCK
         </SvgText>
-        <SvgText x="234" y="156" fill="#291C0E" fontSize="11" fontWeight="600" opacity={0.75}>
+        <SvgText x="234" y="156" fill={Colors.espresso} fontSize="11" fontWeight="600" opacity={0.75}>
           SOE MAIN BLOCK
         </SvgText>
-        <SvgText x="52" y="318" fill="#291C0E" fontSize="11" fontWeight="600" opacity={0.75}>
+        <SvgText x="52" y="318" fill={Colors.espresso} fontSize="11" fontWeight="600" opacity={0.75}>
           MECH PARKING
         </SvgText>
-        <SvgText x="236" y="328" fill="#291C0E" fontSize="11" fontWeight="600" opacity={0.75}>
+        <SvgText x="236" y="328" fill={Colors.espresso} fontSize="11" fontWeight="600" opacity={0.75}>
           AMENITY CENTRE
         </SvgText>
       </Svg>
@@ -157,7 +157,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(167, 141, 120, 0.35)',
+    backgroundColor: Colors.overlayTaupe,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: -18,
@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.4)',
+    borderColor: Colors.glassBorderWhite,
     marginBottom: 4,
   },
   selectedLabelText: {

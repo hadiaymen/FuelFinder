@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -20,6 +20,8 @@ export default function CheckoutScreen() {
   const params = useLocalSearchParams<{ quantityId?: string; locationId?: string }>();
 
   const [config, setConfig] = useState<PublicConfig | null>(null);
+  const [configLoading, setConfigLoading] = useState(true);
+  const [configError, setConfigError] = useState<string | null>(null);
   const [selectedLocId, setSelectedLocId] = useState<string>('');
   const [editingLoc, setEditingLoc] = useState(false);
   const [outOfBoundsTest, setOutOfBoundsTest] = useState(false);
@@ -29,13 +31,23 @@ export default function CheckoutScreen() {
   const [error, setError] = useState<string | null>(null);
   const [idempotencyKey] = useState(() => `cf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 
-  useEffect(() => {
-    (async () => {
+  const loadConfig = useCallback(async () => {
+    setConfigLoading(true);
+    setConfigError(null);
+    try {
       const data = await apiRequest<PublicConfig>('/public/config');
       setConfig(data);
       setSelectedLocId(params.locationId || data.locations[0]?.id || '');
-    })();
+    } catch (err) {
+      setConfigError(err instanceof Error ? err.message : 'Could not load checkout details.');
+    } finally {
+      setConfigLoading(false);
+    }
   }, [params.locationId]);
+
+  useEffect(() => {
+    loadConfig();
+  }, [loadConfig]);
 
   const selectedQty = useMemo(() => {
     if (!config) return null;
@@ -56,7 +68,10 @@ export default function CheckoutScreen() {
   }, [selectedQty, config]);
 
   const handleConfirmOrder = async () => {
-    if (!selectedQty || !config?.serviceArea) return;
+    if (!selectedQty || !config?.serviceArea) {
+      setError('Service is not ready yet. Please try again.');
+      return;
+    }
     setError(null);
     setSubmitting(true);
     try {
@@ -88,6 +103,29 @@ export default function CheckoutScreen() {
       setSubmitting(false);
     }
   };
+
+  if (configLoading) {
+    return (
+      <View style={styles.loadingScreen}>
+        <ActivityIndicator size="large" color={Colors.cream} />
+      </View>
+    );
+  }
+
+  if (configError && !config) {
+    return (
+      <View style={styles.errorScreen}>
+        <Text style={styles.errorTitle}>Checkout unavailable</Text>
+        <Text style={styles.errorBody}>{configError}</Text>
+        <Pressable style={styles.retryBtn} onPress={loadConfig}>
+          <Text style={styles.retryBtnText}>Retry</Text>
+        </Pressable>
+        <Pressable style={styles.backLink} onPress={() => router.back()}>
+          <Text style={styles.backLinkText}>Back to Home</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.screen}>
@@ -283,6 +321,27 @@ export default function CheckoutScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.espresso },
+  loadingScreen: { flex: 1, backgroundColor: Colors.espresso, alignItems: 'center', justifyContent: 'center' },
+  errorScreen: {
+    flex: 1,
+    backgroundColor: Colors.espresso,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 10,
+  },
+  errorTitle: { fontSize: 20, fontWeight: '800', color: Colors.cream },
+  errorBody: { fontSize: 13, color: Colors.taupe, textAlign: 'center', lineHeight: 19 },
+  retryBtn: {
+    backgroundColor: Colors.cream,
+    borderRadius: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 24,
+    marginTop: 8,
+  },
+  retryBtnText: { fontSize: 14, fontWeight: '800', color: Colors.espresso },
+  backLink: { paddingVertical: 10 },
+  backLinkText: { fontSize: 13, fontWeight: '700', color: Colors.taupe },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 },
   backBtn: {
     width: 40,
@@ -304,7 +363,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.darkSurfaceContainer,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(110, 71, 59, 0.4)',
+    borderColor: Colors.borderMocha,
     padding: 16,
     gap: 12,
   },
@@ -314,17 +373,17 @@ const styles = StyleSheet.create({
   microLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 0.9, color: Colors.taupe },
   cardTitle: { fontSize: 15, fontWeight: '700', color: Colors.cream, marginTop: 2 },
   cardSub: { fontSize: 13, color: Colors.taupe },
-  editBtn: { borderWidth: 1, borderColor: 'rgba(167, 141, 120, 0.4)', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 5 },
+  editBtn: { borderWidth: 1, borderColor: Colors.borderTaupe, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 5 },
   editBtnText: { fontSize: 12, fontWeight: '600', color: Colors.cream },
-  locPicker: { borderTopWidth: 1, borderTopColor: 'rgba(110, 71, 59, 0.4)', paddingTop: 10, gap: 10 },
+  locPicker: { borderTopWidth: 1, borderTopColor: Colors.borderMocha, paddingTop: 10, gap: 10 },
   locChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { borderRadius: 999, borderWidth: 1, borderColor: 'rgba(167, 141, 120, 0.4)', paddingHorizontal: 10, paddingVertical: 5 },
+  chip: { borderRadius: 999, borderWidth: 1, borderColor: Colors.borderTaupe, paddingHorizontal: 10, paddingVertical: 5 },
   chipActive: { backgroundColor: Colors.taupe, borderColor: Colors.taupe },
   chipText: { fontSize: 11, fontWeight: '600', color: Colors.cream },
   noteInput: {
     backgroundColor: Colors.espresso,
     borderWidth: 1,
-    borderColor: 'rgba(167, 141, 120, 0.35)',
+    borderColor: Colors.overlayTaupe,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -336,11 +395,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(110, 71, 59, 0.4)',
+    borderBottomColor: Colors.borderMocha,
     paddingBottom: 12,
   },
   qtyBig: { fontSize: 24, fontWeight: '800', color: Colors.cream, marginTop: 2 },
-  fuelPill: { backgroundColor: Colors.espresso, borderWidth: 1, borderColor: 'rgba(110, 71, 59, 0.5)', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
+  fuelPill: { backgroundColor: Colors.espresso, borderWidth: 1, borderColor: Colors.borderMochaStrong, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
   fuelPillText: { fontSize: 12, fontWeight: '600', color: Colors.taupe },
   priceRows: { gap: 8 },
   priceLine: { flexDirection: 'row', justifyContent: 'space-between' },
@@ -348,7 +407,7 @@ const styles = StyleSheet.create({
   priceVal: { fontSize: 14, fontWeight: '600', color: Colors.cream },
   totalRow: {
     borderTopWidth: 1,
-    borderTopColor: 'rgba(110, 71, 59, 0.4)',
+    borderTopColor: Colors.borderMocha,
     paddingTop: 12,
     marginTop: 4,
     flexDirection: 'row',
@@ -363,7 +422,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.darkSurfaceContainer,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(110, 71, 59, 0.4)',
+    borderColor: Colors.borderMocha,
     padding: 15,
     flexDirection: 'row',
     alignItems: 'center',

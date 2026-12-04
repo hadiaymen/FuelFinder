@@ -1,19 +1,24 @@
-const tintColorLight = '#2f95dc';
-const tintColorDark = '#fff';
+/**
+ * Expo template colour module — restyled to the CAMPUS FUEL earthy luxury
+ * palette. All values come from the single source of truth in
+ * src/theme/colors.ts; no other brand accent colours are used here.
+ * Used by components/Themed.tsx (rendered by app/+not-found.tsx).
+ */
+import { Colors as Brand } from '../src/theme/colors';
 
 export default {
   light: {
-    text: '#000',
-    background: '#fff',
-    tint: tintColorLight,
-    tabIconDefault: '#ccc',
-    tabIconSelected: tintColorLight,
+    text: Brand.espresso,
+    background: Brand.cream,
+    tint: Brand.mocha,
+    tabIconDefault: Brand.warmGrey,
+    tabIconSelected: Brand.mocha,
   },
   dark: {
-    text: '#fff',
-    background: '#000',
-    tint: tintColorDark,
-    tabIconDefault: '#ccc',
-    tabIconSelected: tintColorDark,
+    text: Brand.cream,
+    background: Brand.espresso,
+    tint: Brand.taupe,
+    tabIconDefault: Brand.warmGrey,
+    tabIconSelected: Brand.taupe,
   },
 };

@@ -154,7 +154,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: Colors.glassCapsule,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.38)',
+    borderColor: Colors.glassBorderStrong,
   },
   tabBtn: {
     flex: 1,
