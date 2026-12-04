@@ -1,12 +1,14 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Clock, RefreshCw } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
 import { Colors } from '../../src/theme/colors';
 
 export default function PendingVerificationScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user, refreshMe, logout } = useAuth();
   const status = user?.studentProfile?.verificationStatus || 'PENDING';
 
@@ -16,7 +18,15 @@ export default function PendingVerificationScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View
+      style={[
+        styles.screen,
+        {
+          paddingTop: Math.max(20, insets.top + 12),
+          paddingBottom: Math.max(20, insets.bottom + 12),
+        },
+      ]}
+    >
       <View style={styles.card}>
         <View style={styles.badge}>
           <Clock size={24} color={Colors.cream} />

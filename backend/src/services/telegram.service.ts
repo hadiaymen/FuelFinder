@@ -92,7 +92,7 @@ export async function notifyAdminsOfNewOrder(orderId: string): Promise<void> {
   });
 
   const message = [
-    `CAMPUS FUEL — NEW ORDER${order.isSimulated ? ' (DEMO)' : ''}`,
+    `Petro — NEW ORDER${order.isSimulated ? ' (DEMO)' : ''}`,
     ``,
     `Order ID: ${order.orderCode}`,
     `Delivery PIN: ${order.deliveryPin}`,
@@ -162,7 +162,7 @@ export async function notifyAdminsOfNewOrder(orderId: string): Promise<void> {
 
 export async function handleTelegramAdminCommand(chatId: string, text: string): Promise<string> {
   if (!isAuthorizedTelegramAdmin(chatId)) {
-    return 'Unauthorized. Only registered CAMPUS FUEL administrators can run bot commands.';
+    return 'Unauthorized. Only registered Petro administrators can run bot commands.';
   }
 
   const trimmed = text.trim();
@@ -170,7 +170,7 @@ export async function handleTelegramAdminCommand(chatId: string, text: string): 
 
   if (cmd === '/start') {
     return [
-      'CAMPUS FUEL Admin Bot Ready.',
+      'Petro Admin Bot Ready.',
       'Commands:',
       '/orders - Latest 5 orders',
       '/pending - Orders awaiting review',

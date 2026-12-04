@@ -17,7 +17,18 @@ Authentication: Bearer JWT (`Authorization: Bearer <token>`)
 | Method | Endpoint | Access | Description |
 |--------|----------|--------|-------------|
 | GET | `/api/public/config` | Public | Service availability, demo/live flag, active quantities, pricing, campus locations, service area |
-| GET | `/api/public/release` | Public | Latest Android APK version, download URL, and checksum |
+| GET | `/api/public/release` | Public | Latest Android APK version/URL (`APK_DOWNLOAD_URL`), universal `productionUrl`, and PWA support flags |
+| GET | `/api/public/qr/png` | Public | Universal QR code PNG pointing to `PRODUCTION_APP_URL` (`/download`) |
+| GET | `/api/public/qr/svg` | Public | Universal QR code SVG pointing to `PRODUCTION_APP_URL` (`/download`) |
+| GET | `/api/public/qr/pdf` | Public | Printable A4 CAMPUS FUEL poster PDF with universal QR & installation guide |
+
+## 2.5. Web Push Notifications (`/api/notifications`)
+| Method | Endpoint | Access | Description |
+|--------|----------|--------|-------------|
+| GET | `/api/notifications/vapid-public-key` | Public | Returns VAPID public key (never exposes private key) |
+| POST | `/api/notifications/subscribe` | Authenticated | Registers/updates Web Push subscription (`endpoint`, `keys.p256dh`, `keys.auth`, `deviceInfo`) for current user |
+| POST | `/api/notifications/unsubscribe` | Authenticated | Deactivates push subscription for current device (`endpoint`) or all devices for current user |
+| GET | `/api/notifications/status` | Authenticated | Returns `{ enabled, activeSubscriptions, currentDeviceSubscribed }` (accepts optional `?endpoint=`) |
 
 ## 3. Student Orders (`/api/orders`) — *Requires `APPROVED` Student*
 | Method | Endpoint | Access | Description |

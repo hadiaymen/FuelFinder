@@ -20,4 +20,6 @@ export const env = {
   vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
   vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
   vapidSubject: process.env.VAPID_SUBJECT || 'mailto:support@campusfuel.app',
+  productionAppUrl: process.env.PRODUCTION_APP_URL || 'https://campusfuel.app/download',
+  apkDownloadUrl: process.env.APK_DOWNLOAD_URL || '',
 };

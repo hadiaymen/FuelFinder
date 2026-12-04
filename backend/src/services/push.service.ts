@@ -1,6 +1,11 @@
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import { env } from '../config/env';
 import { prisma } from '../lib/prisma';
+
+export const pushTransport = {
+  sendNotification: (subscription: webpush.PushSubscription, payload: string) =>
+    webpush.sendNotification(subscription, payload),
+};
 
 // In dev, generate ephemeral VAPID keys once if env vars aren't set so Web Push works out of the box
 let resolvedVapid: { publicKey: string; privateKey: string } | null = null;
@@ -22,7 +27,6 @@ export function getPublicVapidKey(): string {
 function getPushCopy(status: string, orderCode: string, deliveryLocation: string) {
   switch (status) {
     case 'ORDER_PLACED':
-    case 'PAYMENT_PENDING':
     case 'PAYMENT_CONFIRMED':
       return {
         title: `Order ${orderCode} Received`,
@@ -34,6 +38,7 @@ function getPushCopy(status: string, orderCode: string, deliveryLocation: string
         body: `Campus admin accepted your order for ${deliveryLocation}.`,
       };
     case 'ADMIN_REVIEWING':
+    case 'PREPARING':
       return {
         title: `Order ${orderCode} Preparing`,
         body: `Your fuel order is being prepared for campus dispatch.`,
@@ -50,9 +55,12 @@ function getPushCopy(status: string, orderCode: string, deliveryLocation: string
       };
     case 'CANCELLED':
     case 'REJECTED':
+    case 'PAYMENT_FAILED':
       return {
-        title: `Order ${orderCode} ${status === 'REJECTED' ? 'Rejected' : 'Cancelled'}`,
-        body: `Your order ${orderCode} was ${status.toLowerCase()}. Open CAMPUS FUEL for details.`,
+        title: `Order ${orderCode} ${
+          status === 'REJECTED' ? 'Rejected' : status === 'PAYMENT_FAILED' ? 'Payment Failed' : 'Cancelled'
+        }`,
+        body: `Your order ${orderCode} was ${status.replace(/_/g, ' ').toLowerCase()}. Open Petro for details.`,
       };
     default:
       return {
@@ -98,7 +106,8 @@ export async function sendOrderPushNotification(params: {
     orderId: params.orderId,
     orderCode: params.orderCode,
     status: params.status,
-    url: `/(app)/orders?orderId=${params.orderId}`,
+    tag: `campusfuel-order-${params.orderId}`,
+    url: `/orders?orderId=${params.orderId}`,
   });
 
   let anySent = false;
@@ -106,7 +115,7 @@ export async function sendOrderPushNotification(params: {
 
   for (const sub of subscriptions) {
     try {
-      await webpush.sendNotification(
+      await pushTransport.sendNotification(
         {
           endpoint: sub.endpoint,
           keys: { p256dh: sub.p256dh, auth: sub.auth },

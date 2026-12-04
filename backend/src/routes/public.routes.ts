@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { prisma } from '../lib/prisma';
+import { env } from '../config/env';
 import {
   generateQrPngBuffer,
   generateQrPosterPdfBuffer,
@@ -34,15 +35,19 @@ publicRouter.get('/config', async (_req: Request, res: Response, next: NextFunct
 });
 
 publicRouter.get('/release', (_req: Request, res: Response) => {
+  const apkUrl = (process.env.APK_DOWNLOAD_URL || env.apkDownloadUrl || '').trim() || null;
   res.json({
-    appName: 'CAMPUS FUEL',
+    appName: 'Petro',
     version: '1.0.0',
     versionCode: 1,
-    platform: 'android',
+    platform: 'universal',
     minAndroidVersion: '8.0 (API 26)',
+    iosMinPushVersion: '16.4',
     productionUrl: getValidatedProductionUrl(),
-    downloadUrl: process.env.APK_DOWNLOAD_URL || null,
-    status: process.env.APK_DOWNLOAD_URL ? 'AVAILABLE' : 'PWA_INSTALLABLE',
+    downloadUrl: apkUrl,
+    fileSize: (process.env.APK_FILE_SIZE || '').trim() || null,
+    pwaSupported: true,
+    status: apkUrl ? 'AVAILABLE' : 'PWA_INSTALLABLE',
   });
 });
 

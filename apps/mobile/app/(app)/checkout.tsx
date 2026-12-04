@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MapPin, QrCode, Banknote } from 'lucide-react-native';
 import { apiRequest, PublicConfig } from '../../src/api/client';
 import { useAuth } from '../../src/context/AuthContext';
@@ -16,6 +17,7 @@ import { Colors, formatPaise } from '../../src/theme/colors';
 
 export default function CheckoutScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { token } = useAuth();
   const params = useLocalSearchParams<{ quantityId?: string; locationId?: string }>();
 
@@ -130,7 +132,7 @@ export default function CheckoutScreen() {
   return (
     <View style={styles.screen}>
       {/* Contextual Header (Stitch 06_checkout) */}
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(16, insets.top + 8) }]}>
         <Pressable style={styles.backBtn} onPress={() => router.back()}>
           <ArrowLeft size={20} color={Colors.cream} />
         </Pressable>
@@ -297,7 +299,7 @@ export default function CheckoutScreen() {
       </ScrollView>
 
       {/* Bottom Confirm Action */}
-      <View style={styles.footer}>
+      <View style={[styles.footer, { paddingBottom: Math.max(24, insets.bottom + 14) }]}>
         <Pressable
           style={({ pressed }) => [styles.confirmBtn, pressed && { opacity: 0.92 }]}
           onPress={handleConfirmOrder}

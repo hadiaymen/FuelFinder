@@ -25,9 +25,13 @@ All 17 required domain models are implemented in `backend/prisma/schema.prisma` 
 15. **TelegramNotificationLog (`telegram_notification_logs`)**: Delivery & retry tracking (`orderId`, `chatId`, `messageType`, `status`: `PENDING | SENT | FAILED`, `attempts`, `lastError`, `telegramMessageId`, `sentAt`).
 16. **ApplicationSetting (`application_settings`)**: Global operational & compliance state (`singleton` row: `serviceAvailable`, `isLiveOperationsEnabled`, `complianceVerified`, `complianceNotes`, `operatingHours`, `telegramEnabled`, `updatedByAdminId`).
 17. **AuditLog (`audit_logs`)**: Security & admin action trail (`actorUserId`, `action`, `entityType`, `entityId`, `metadataJson`, `ipAddress`, `createdAt`).
+18. **PushSubscription (`push_subscriptions`)**: Per-user Web Push subscriptions (`userId`, `endpoint`, `p256dh`, `auth`, `deviceInfo`, `isActive`, `createdAt`, `updatedAt`).
+19. **PushNotificationLog (`push_notification_logs`)**: Per-user, per-order, per-event deduplication log (`userId`, `orderId`, `eventKey`, `status`, `lastError`, `createdAt`).
 
 ## Key Indexes & Foreign Keys
 - `Order`: unique on `orderCode` and `idempotencyKey`; indexed on `(studentId, createdAt)`, `status`, `paymentStatus`.
 - `StudentProfile`: unique on `userId`, `collegeEmail`, `studentIdNumber`; indexed on `verificationStatus`.
 - `TelegramNotificationLog`: unique on `(orderId, chatId, messageType)` to prevent duplicate order alerts.
+- `PushSubscription`: unique on `endpoint`; indexed on `(userId, isActive)`.
+- `PushNotificationLog`: unique on `(userId, orderId, eventKey)` to prevent duplicate student push notifications.
 - `AuditLog`: indexed on `(entityType, entityId)` and `createdAt`.

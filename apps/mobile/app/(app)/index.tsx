@@ -9,6 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Bell, User, Search, LocateFixed, Plus, ArrowRight } from 'lucide-react-native';
 import { apiRequest, PublicConfig } from '../../src/api/client';
 import { CampusMap, CampusLocationItem } from '../../src/components/CampusMap';
@@ -17,6 +18,7 @@ import { Colors, formatPaise } from '../../src/theme/colors';
 
 export default function HomeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -94,11 +96,20 @@ export default function HomeScreen() {
       />
 
       {/* TOP FLOATING LIQUID GLASS HEADER & SEARCH BAR (Stitch 03_home_map_booking) */}
-      <View style={styles.topFloating}>
+      <View
+        style={[
+          styles.topFloating,
+          {
+            paddingTop: Math.max(14, insets.top + 8),
+            paddingLeft: Math.max(16, insets.left + 12),
+            paddingRight: Math.max(16, insets.right + 12),
+          },
+        ]}
+      >
         <View style={styles.headerRow}>
           <View style={[styles.brandPill, styles.glassDark]}>
             <CampusLogo size={26} variant="dark" />
-            <Text style={styles.brandText}>CAMPUS FUEL</Text>
+            <Text style={styles.brandText}>Petro</Text>
             <View style={styles.campusBadge}>
               <Text style={styles.campusBadgeText}>CUSAT SOE</Text>
             </View>
@@ -161,7 +172,16 @@ export default function HomeScreen() {
       </View>
 
       {/* BOTTOM FLOATING ESPRESSO BOOKING SHEET */}
-      <View style={styles.bottomArea}>
+      <View
+        style={[
+          styles.bottomArea,
+          {
+            paddingBottom: Math.max(86, insets.bottom + 78),
+            paddingLeft: Math.max(14, insets.left + 10),
+            paddingRight: Math.max(14, insets.right + 10),
+          },
+        ]}
+      >
         <View style={styles.bookingSheet}>
           <View style={styles.handle} />
 

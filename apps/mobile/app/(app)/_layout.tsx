@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, Pressable, StyleSheet, Animated, Platform } from 'react-native';
 import { Tabs, usePathname, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Home, Truck, Receipt, User } from 'lucide-react-native';
 import { Colors } from '../../src/theme/colors';
 
@@ -14,6 +15,7 @@ const TAB_ITEMS = [
 function LiquidGlassTabBar() {
   const pathname = usePathname();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   // Hide bottom tab bar on Checkout contextual flow (Stitch 06_checkout)
   if (pathname.includes('checkout')) {
@@ -53,7 +55,17 @@ function LiquidGlassTabBar() {
   });
 
   return (
-    <View style={styles.pillOuter} pointerEvents="box-none">
+    <View
+      style={[
+        styles.pillOuter,
+        {
+          bottom: Math.max(14, insets.bottom + 8),
+          left: Math.max(16, insets.left + 12),
+          right: Math.max(16, insets.right + 12),
+        },
+      ]}
+      pointerEvents="box-none"
+    >
       <View style={styles.glassPill}>
         <View style={styles.glassReflection} pointerEvents="none" />
         <View style={styles.track}>

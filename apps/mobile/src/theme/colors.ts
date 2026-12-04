@@ -107,6 +107,9 @@ export const mapStyle = {
 } as const;
 
 export const PRODUCTION_URL = 'https://campusfuel.app';
+export const PRODUCTION_DOWNLOAD_URL = (
+  process.env.EXPO_PUBLIC_PRODUCTION_URL || 'https://campusfuel.app/download'
+).replace(/\/$/, '');
 
 export function formatPaise(paise: number): string {
   const rupees = paise / 100;

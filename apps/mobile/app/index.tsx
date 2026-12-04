@@ -1,12 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Animated } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CampusLogo } from '../src/components/CampusLogo';
 import { useAuth } from '../src/context/AuthContext';
 import { Colors } from '../src/theme/colors';
 
 export default function SplashScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user, loading } = useAuth();
   const reveal = useRef(new Animated.Value(0)).current;
 
@@ -33,7 +35,15 @@ export default function SplashScreen() {
   }, [loading, user, router]);
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        {
+          paddingTop: Math.max(40, insets.top + 16),
+          paddingBottom: Math.max(40, insets.bottom + 16),
+        },
+      ]}
+    >
       {/* Top subtle campus restriction pill (Stitch 01_splash_screen) */}
       <Animated.View style={[styles.topPill, { opacity: reveal }]}>
         <View style={styles.pillDot} />
@@ -56,7 +66,7 @@ export default function SplashScreen() {
       >
         <CampusLogo size={96} variant="dark" />
         <View style={styles.wordmarkBlock}>
-          <Text style={styles.brand}>CAMPUS FUEL</Text>
+          <Text style={styles.brand}>Petro</Text>
           <Text style={styles.subBrand}>Campus-restricted petrol delivery</Text>
         </View>
       </Animated.View>

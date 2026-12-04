@@ -64,10 +64,23 @@ notificationRouter.post('/unsubscribe', authenticate, async (req: Request, res: 
 
 notificationRouter.get('/status', authenticate, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const activeCount = await prisma.pushSubscription.count({
-      where: { userId: req.user!.id, isActive: true },
+    const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint : undefined;
+    const [activeCount, currentDeviceSub] = await Promise.all([
+      prisma.pushSubscription.count({
+        where: { userId: req.user!.id, isActive: true },
+      }),
+      endpoint
+        ? prisma.pushSubscription.findFirst({
+            where: { userId: req.user!.id, endpoint, isActive: true },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    res.json({
+      enabled: activeCount > 0,
+      activeSubscriptions: activeCount,
+      currentDeviceSubscribed: endpoint ? Boolean(currentDeviceSub) : activeCount > 0,
     });
-    res.json({ enabled: activeCount > 0, activeSubscriptions: activeCount });
   } catch (err) {
     next(err);
   }

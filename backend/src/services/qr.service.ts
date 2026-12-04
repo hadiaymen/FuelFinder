@@ -2,12 +2,13 @@ import path from 'path';
 import fs from 'fs';
 import QRCode from 'qrcode';
 import PDFDocument from 'pdfkit';
+import { env } from '../config/env';
 
-const PRODUCTION_APP_URL = process.env.PRODUCTION_APP_URL || 'https://campusfuel.app/download';
 const DIST_DIR = path.resolve(__dirname, '../../../distribution');
 
 export function getValidatedProductionUrl(): string {
-  const url = new URL(PRODUCTION_APP_URL);
+  const raw = process.env.PRODUCTION_APP_URL || env.productionAppUrl || 'https://campusfuel.app/download';
+  const url = new URL(raw);
   if (url.protocol !== 'https:') {
     throw new Error('Production QR URL must use HTTPS');
   }
@@ -64,7 +65,7 @@ export async function generateQrPosterPdfBuffer(targetUrl = getValidatedProducti
     doc.roundedRect(cardX, cardY, cardW, cardH, 24).fill('#E1D4C2');
 
     // Title & Tagline
-    doc.fillColor('#291C0E').font('Helvetica-Bold').fontSize(26).text('CAMPUS FUEL', cardX, cardY + 38, {
+    doc.fillColor('#291C0E').font('Helvetica-Bold').fontSize(26).text('Petro', cardX, cardY + 38, {
       width: cardW,
       align: 'center',
     });
@@ -94,14 +95,14 @@ export async function generateQrPosterPdfBuffer(targetUrl = getValidatedProducti
       align: 'center',
     });
 
-    // 4-step guide
+    // 4-step universal installation guide
     const guideY = qrY + qrSize + 52;
-    doc.fillColor('#291C0E').font('Helvetica-Bold').fontSize(13).text('Quick Installation Guide', cardX + 48, guideY);
+    doc.fillColor('#291C0E').font('Helvetica-Bold').fontSize(13).text('Quick Installation Guide (iOS · Android · Web)', cardX + 48, guideY);
     doc.fillColor('#6E473B').font('Helvetica').fontSize(11);
     [
-      '1. Scan the QR code using your Android camera or Google Lens.',
-      '2. Open the CAMPUS FUEL page.',
-      '3. Install the application to your home screen.',
+      '1. Scan the QR code using your iPhone or Android camera.',
+      '2. Open the Petro universal download page.',
+      '3. iPhone: Add to Home Screen in Safari · Android: Download APK or install app.',
       '4. Sign in using your verified CUSAT SOE student account.',
     ].forEach((line, idx) => {
       doc.text(line, cardX + 48, guideY + 22 + idx * 18);
@@ -134,6 +135,9 @@ export async function exportDistributionAssets() {
   fs.writeFileSync(pngPath, png);
   fs.writeFileSync(svgPath, svg, 'utf8');
   fs.writeFileSync(pdfPath, pdf);
+  fs.writeFileSync(path.join(DIST_DIR, 'petro-qr.png'), png);
+  fs.writeFileSync(path.join(DIST_DIR, 'petro-qr.svg'), svg, 'utf8');
+  fs.writeFileSync(path.join(DIST_DIR, 'petro-poster.pdf'), pdf);
 
   return { targetUrl, pngPath, svgPath, pdfPath };
 }

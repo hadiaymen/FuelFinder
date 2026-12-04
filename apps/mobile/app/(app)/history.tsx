@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, RefreshControl } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiRequest } from '../../src/api/client';
 import { useAuth } from '../../src/context/AuthContext';
 import { Colors, formatPaise } from '../../src/theme/colors';
@@ -20,6 +21,7 @@ interface OrderRecord {
 }
 
 export default function HistoryScreen() {
+  const insets = useSafeAreaInsets();
   const { token } = useAuth();
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [refreshing, setRefreshing] = useState(false);
@@ -46,7 +48,13 @@ export default function HistoryScreen() {
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(20, insets.top + 12),
+          paddingBottom: Math.max(110, insets.bottom + 94),
+        },
+      ]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} tintColor={Colors.cream} />}
     >
       <Text style={styles.title}>Order History</Text>

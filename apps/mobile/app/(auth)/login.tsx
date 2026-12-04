@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ShieldCheck } from 'lucide-react-native';
 import { CampusLogo } from '../../src/components/CampusLogo';
 import { useAuth } from '../../src/context/AuthContext';
@@ -18,6 +19,7 @@ import { Colors } from '../../src/theme/colors';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { login } = useAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -42,12 +44,21 @@ export default function LoginScreen() {
       style={styles.screen}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          {
+            paddingTop: Math.max(20, insets.top + 12),
+            paddingBottom: Math.max(20, insets.bottom + 12),
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.card}>
           <View style={styles.brandHeader}>
             <CampusLogo size={54} variant="dark" />
             <View>
-              <Text style={styles.title}>CAMPUS FUEL</Text>
+              <Text style={styles.title}>Petro</Text>
               <Text style={styles.subtitle}>Fuel when you need it.</Text>
             </View>
           </View>

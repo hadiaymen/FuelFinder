@@ -9,12 +9,14 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
 import { Colors } from '../../src/theme/colors';
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { register } = useAuth();
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -44,7 +46,17 @@ export default function RegisterScreen() {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[
+        styles.scroll,
+        {
+          paddingTop: Math.max(20, insets.top + 12),
+          paddingBottom: Math.max(20, insets.bottom + 12),
+        },
+      ]}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.card}>
         <Pressable style={styles.backBtn} onPress={() => router.back()}>
           <ArrowLeft size={18} color={Colors.espresso} />

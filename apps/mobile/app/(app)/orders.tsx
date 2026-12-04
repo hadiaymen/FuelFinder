@@ -1,11 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Platform, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { Truck, Check, KeyRound } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Truck, Check, KeyRound, Bell } from 'lucide-react-native';
 import { apiRequest, PublicConfig } from '../../src/api/client';
 import { useAuth } from '../../src/context/AuthContext';
 import { CampusMap } from '../../src/components/CampusMap';
+import { NotificationPromptModal } from '../../src/components/NotificationPromptModal';
 import { Colors, formatPaise } from '../../src/theme/colors';
+import {
+  getPushStatusState,
+  isPushPromptDismissed,
+  PushStatusState,
+} from '../../src/utils/pushNotifications';
 
 interface OrderDetail {
   id: string;
@@ -30,12 +37,16 @@ const TIMELINE_STEPS = [
 ];
 
 export default function OrderTrackingScreen() {
+  const insets = useSafeAreaInsets();
   const { token } = useAuth();
   const params = useLocalSearchParams<{ orderId?: string }>();
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [pushState, setPushState] = useState<PushStatusState | null>(null);
+  const [promptVisible, setPromptVisible] = useState(false);
+  const [promptDismissed, setPromptDismissed] = useState(() => isPushPromptDismissed());
 
   const loadOrder = useCallback(async () => {
     if (!token) return;
@@ -57,6 +68,15 @@ export default function OrderTrackingScreen() {
   useEffect(() => {
     loadOrder();
   }, [loadOrder]);
+
+  const refreshPushState = useCallback(async () => {
+    const state = await getPushStatusState(token);
+    setPushState(state);
+  }, [token]);
+
+  useEffect(() => {
+    refreshPushState();
+  }, [refreshPushState]);
 
   const handleSimUpi = async (outcome: 'SUCCESS' | 'FAILED') => {
     if (!order || !token) return;
@@ -101,7 +121,16 @@ export default function OrderTrackingScreen() {
       />
 
       {/* Floating Header (Stitch 08_order_tracking) */}
-      <View style={styles.topHeader}>
+      <View
+        style={[
+          styles.topHeader,
+          {
+            paddingTop: Math.max(16, insets.top + 8),
+            paddingLeft: Math.max(16, insets.left + 12),
+            paddingRight: Math.max(16, insets.right + 12),
+          },
+        ]}
+      >
         <View style={styles.orderPill}>
           <Truck size={16} color={Colors.taupe} />
           <Text style={styles.orderCode}>{order?.orderCode || 'No Active Order'}</Text>
@@ -114,9 +143,33 @@ export default function OrderTrackingScreen() {
       </View>
 
       {/* Bottom Dark Floating Tracking Panel */}
-      <View style={styles.bottomArea}>
+      <View
+        style={[
+          styles.bottomArea,
+          {
+            paddingBottom: Math.max(86, insets.bottom + 78),
+            paddingLeft: Math.max(14, insets.left + 10),
+            paddingRight: Math.max(14, insets.right + 10),
+          },
+        ]}
+      >
         <View style={styles.panel}>
           <View style={styles.handle} />
+
+          {order &&
+          Platform.OS === 'web' &&
+          pushState &&
+          !pushState.isSubscribed &&
+          !promptDismissed &&
+          (pushState.supported || pushState.requiresIosHomeScreen) ? (
+            <Pressable style={styles.notifyBanner} onPress={() => setPromptVisible(true)}>
+              <Bell size={16} color={Colors.espresso} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.notifyBannerTitle}>Stay updated with your fuel delivery.</Text>
+                <Text style={styles.notifyBannerSub}>Tap to enable real-time order alerts</Text>
+              </View>
+            </Pressable>
+          ) : null}
 
           {!order ? (
             <Text style={styles.emptyText}>Place an order from Home to track live delivery status.</Text>
@@ -190,6 +243,19 @@ export default function OrderTrackingScreen() {
           )}
         </View>
       </View>
+
+      <NotificationPromptModal
+        visible={promptVisible}
+        token={token}
+        statusState={pushState}
+        onClose={() => {
+          setPromptVisible(false);
+          setPromptDismissed(isPushPromptDismissed());
+        }}
+        onSubscribed={() => {
+          refreshPushState();
+        }}
+      />
     </View>
   );
 }
@@ -288,4 +354,15 @@ const styles = StyleSheet.create({
   tlInnerDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Colors.espresso },
   tlLabel: { flex: 1, fontSize: 13, fontWeight: '600', color: Colors.cream },
   tlState: { fontSize: 11, color: Colors.taupe, fontWeight: '600' },
+  notifyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.cream,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  notifyBannerTitle: { fontSize: 12, fontWeight: '800', color: Colors.espresso },
+  notifyBannerSub: { fontSize: 11, fontWeight: '600', color: Colors.mocha },
 });

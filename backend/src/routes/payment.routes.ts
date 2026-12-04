@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { env } from '../config/env';
 import { AppError } from '../middleware/errorHandler';
 import { recordAuditLog } from '../services/audit.service';
+import { sendOrderPushNotification } from '../services/push.service';
 
 export const paymentRouter = Router();
 
@@ -149,6 +150,16 @@ paymentRouter.post('/simulate-upi', authenticate, requireApprovedStudent, async 
       ipAddress: req.ip,
     });
 
+    sendOrderPushNotification({
+      userId: req.user!.id,
+      orderId: updated.id,
+      orderCode: updated.orderCode,
+      status: updated.status,
+      deliveryLocationName: updated.deliveryLocationName,
+    }).catch((err) => {
+      console.warn('[PushNotifyError]', err);
+    });
+
     res.json({ order: updated });
   } catch (err) {
     next(err);
@@ -182,7 +193,10 @@ paymentRouter.post('/webhook/razorpay', async (req: Request, res: Response, next
       return;
     }
 
-    const payment = await prisma.payment.findFirst({ where: { providerOrderId } });
+    const payment = await prisma.payment.findFirst({
+      where: { providerOrderId },
+      include: { order: { include: { student: true } } },
+    });
     if (!payment) {
       res.json({ ok: true, notFound: true });
       return;
@@ -216,8 +230,25 @@ paymentRouter.post('/webhook/razorpay', async (req: Request, res: Response, next
         data: {
           paymentStatus: nextStatus,
           status: nextStatus,
+          statusHistory: {
+            create: {
+              fromStatus: payment.order.status,
+              toStatus: nextStatus,
+              note: `Razorpay webhook ${event || 'WEBHOOK'} (${providerPaymentId || 'n/a'})`,
+            },
+          },
         },
       });
+    });
+
+    sendOrderPushNotification({
+      userId: payment.order.student.userId,
+      orderId: payment.order.id,
+      orderCode: payment.order.orderCode,
+      status: nextStatus,
+      deliveryLocationName: payment.order.deliveryLocationName,
+    }).catch((err) => {
+      console.warn('[PushNotifyError]', err);
     });
 
     res.json({ ok: true });

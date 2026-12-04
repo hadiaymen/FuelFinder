@@ -42,7 +42,7 @@ async function computeValidatedQuote(input: z.infer<typeof quoteSchema>) {
   ]);
 
   if (!settings || !settings.serviceAvailable) {
-    throw new AppError('CAMPUS FUEL service is currently paused by administrator.', 503);
+    throw new AppError('Petro service is currently paused by administrator.', 503);
   }
   if (!quantityOption || !quantityOption.isActive) {
     throw new AppError('Selected petrol quantity option is not available.', 400);
@@ -229,15 +229,17 @@ orderRouter.post('/', requireApprovedStudent, async (req: Request, res: Response
       console.warn('[TelegramNotifyError]', err);
     });
 
-    sendOrderPushNotification({
-      userId: req.user!.id,
-      orderId: order.id,
-      orderCode: order.orderCode,
-      status: order.status,
-      deliveryLocationName: order.deliveryLocationName,
-    }).catch((err) => {
-      console.warn('[PushNotifyError]', err);
-    });
+    if (order.status === 'ORDER_PLACED') {
+      sendOrderPushNotification({
+        userId: req.user!.id,
+        orderId: order.id,
+        orderCode: order.orderCode,
+        status: order.status,
+        deliveryLocationName: order.deliveryLocationName,
+      }).catch((err) => {
+        console.warn('[PushNotifyError]', err);
+      });
+    }
 
     res.status(201).json({ order });
   } catch (err) {
