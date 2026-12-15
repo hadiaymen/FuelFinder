@@ -7,12 +7,23 @@ export const pushTransport = {
     webpush.sendNotification(subscription, payload),
 };
 
-// In dev, generate ephemeral VAPID keys once if env vars aren't set so Web Push works out of the box
+// P0-4: VAPID keys must come from the environment in production. The old
+// code generated ephemeral keys in memory whenever the env vars were
+// missing, so every Render restart silently invalidated ALL existing push
+// subscriptions. Ephemeral generation is now development-only; in
+// production a missing key pair is a loud startup/configuration error.
 let resolvedVapid: { publicKey: string; privateKey: string } | null = null;
 
 function getVapidKeys() {
   if (env.vapidPublicKey && env.vapidPrivateKey) {
     return { publicKey: env.vapidPublicKey, privateKey: env.vapidPrivateKey };
+  }
+  if (env.nodeEnv === 'production') {
+    throw new Error(
+      'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set in production. ' +
+        'Ephemeral VAPID keys are not allowed: they invalidate every existing push subscription on restart. ' +
+        'Generate a pair once (npx web-push generate-vapid-keys) and set both values in the Render dashboard.',
+    );
   }
   if (!resolvedVapid) {
     resolvedVapid = webpush.generateVAPIDKeys();

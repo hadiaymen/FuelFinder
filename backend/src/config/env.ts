@@ -1,6 +1,28 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
+// P0-3: fail fast in production when a required secret is missing. The
+// previous code silently fell back to a publicly known JWT secret, which
+// lets anyone forge a token for any account. There is no fallback in
+// production anymore; in non-production a clearly-marked development-only
+// secret is used and a warning is logged.
+const isProduction = process.env.NODE_ENV === 'production';
+if (isProduction) {
+  const missing: string[] = [];
+  if (!process.env.JWT_SECRET) missing.push('JWT_SECRET');
+  if (!process.env.DATABASE_URL) missing.push('DATABASE_URL');
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required environment variables in production: ${missing.join(', ')}. ` +
+        'Set them in the Render dashboard before deploying.',
+    );
+  }
+} else if (!process.env.JWT_SECRET) {
+  console.warn(
+    '[env] JWT_SECRET is not set; using a development-only fallback secret. Never use this value in production.',
+  );
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT || 4000),
@@ -8,7 +30,7 @@ export const env = {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  jwtSecret: process.env.JWT_SECRET || 'campusfuel-local-dev-secret-change-me',
+  jwtSecret: process.env.JWT_SECRET || 'dev-only-local-secret-never-use-in-production',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || '',
   telegramAdmin1ChatId: process.env.TELEGRAM_ADMIN_1_CHAT_ID || '',

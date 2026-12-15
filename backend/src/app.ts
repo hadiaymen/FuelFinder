@@ -14,6 +14,12 @@ import { notificationRouter } from './routes/notification.routes';
 export function createApp() {
   const app = express();
 
+  // P0-5: behind Render's load balancer req.ip is the proxy's IP unless
+  // trust proxy is set. Without it, the rate limiter below shares one
+  // 300-request bucket across ALL users, and audit logs record the proxy
+  // IP instead of the client IP.
+  app.set('trust proxy', 1);
+
   app.use(helmet());
   app.use(
     cors({

@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../middleware/auth';
+import { loginLimiter } from '../middleware/rateLimit';
 import { prisma } from '../lib/prisma';
 import { loginUser, registerStudent } from '../services/auth.service';
 
@@ -40,7 +41,7 @@ authRouter.post('/register', async (req: Request, res: Response, next: NextFunct
   }
 });
 
-authRouter.post('/login', async (req: Request, res: Response, next: NextFunction) => {
+authRouter.post('/login', loginLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const parsed = loginSchema.parse(req.body);
     const result = await loginUser(parsed.identifier, parsed.password, req.ip);

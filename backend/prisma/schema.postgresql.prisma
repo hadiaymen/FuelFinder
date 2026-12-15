@@ -189,7 +189,8 @@ model Order {
   id                         String    @id @default(cuid())
   orderCode                  String    @unique
   idempotencyKey             String    @unique
-  deliveryPin                String    // 4-digit OTP-like PIN for delivery verification
+  deliveryPin                String    // bcrypt hash of the 4-digit delivery PIN (P0-8); plaintext is returned once at creation only
+  pinFailedAttempts          Int       @default(0) // consecutive failed PIN verifications; completion is blocked at 5 (P0-8)
   pinVerifiedAt              DateTime?
   pinVerifiedByAdminId       String?
   studentId                  String

@@ -95,7 +95,6 @@ export async function notifyAdminsOfNewOrder(orderId: string): Promise<void> {
     `Petro — NEW ORDER${order.isSimulated ? ' (DEMO)' : ''}`,
     ``,
     `Order ID: ${order.orderCode}`,
-    `Delivery PIN: ${order.deliveryPin}`,
     ``,
     `Student: ${order.student.user.fullName}`,
     `Phone: ${order.student.user.phone}`,

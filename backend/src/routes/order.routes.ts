@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import { Prisma } from '@prisma/client';
 import { authenticate, requireApprovedStudent } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { AppError } from '../middleware/errorHandler';
@@ -9,6 +11,8 @@ import { buildGoogleMapsUrl, validateCampusGeofence } from '../lib/geofence';
 import { recordAuditLog } from '../services/audit.service';
 import { notifyAdminsOfNewOrder } from '../services/telegram.service';
 import { sendOrderPushNotification } from '../services/push.service';
+import { sanitizeOrder, sanitizeOrders } from '../lib/orderSerializer';
+import { parsePagination, cursorWhere, toPage } from '../lib/pagination';
 
 export const orderRouter = Router();
 
@@ -30,6 +34,32 @@ const createOrderSchema = quoteSchema.extend({
 
 function generate4DigitPin(): string {
   return String(crypto.randomInt(1000, 10000));
+}
+
+// P0-6: collision-proof order code — millisecond timestamp plus a random
+// suffix. The old code used a 4-digit random number (9,000 values), which
+// collides after ~100 orders and surfaced as a generic 500.
+function generateOrderCode(): string {
+  const time = Date.now().toString(36).toUpperCase();
+  const rand = crypto.randomInt(0, 36 ** 4).toString(36).toUpperCase().padStart(4, '0');
+  return `#CF${time}${rand}`;
+}
+
+// Shared order detail include (was copy-pasted in every order read/write).
+const ORDER_DETAIL_INCLUDE: Prisma.OrderInclude = {
+  items: true,
+  payment: true,
+  statusHistory: { orderBy: { createdAt: 'asc' } },
+};
+
+type OrderWithDetails = Prisma.OrderGetPayload<{ include: typeof ORDER_DETAIL_INCLUDE }>;
+
+function toUniqueViolation(err: unknown): { target: string[] } | null {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+    const target = (err.meta as { target?: unknown } | undefined)?.target;
+    return { target: Array.isArray(target) ? target.map(String) : [] };
+  }
+  return null;
 }
 
 async function computeValidatedQuote(input: z.infer<typeof quoteSchema>) {
@@ -131,17 +161,18 @@ orderRouter.post('/', requireApprovedStudent, async (req: Request, res: Response
 
     const existing = await prisma.order.findUnique({
       where: { idempotencyKey: parsed.idempotencyKey },
-      include: { items: true, payment: true, statusHistory: { orderBy: { createdAt: 'asc' } } },
+      include: ORDER_DETAIL_INCLUDE,
     });
     if (existing) {
-      res.status(200).json({ order: existing, deduplicated: true });
+      res.status(200).json({ order: sanitizeOrder(existing), deduplicated: true });
       return;
     }
 
     const quote = await computeValidatedQuote(parsed);
-    const orderNumber = crypto.randomInt(1000, 9999);
-    const orderCode = `#CF${orderNumber}`;
     const deliveryPin = generate4DigitPin();
+    // P0-8: store only a bcrypt hash of the PIN. The plaintext PIN is
+    // returned to the student once, in this response, and never again.
+    const deliveryPinHash = await bcrypt.hash(deliveryPin, 10);
     const googleMapsUrl = buildGoogleMapsUrl(quote.latitude, quote.longitude);
     const isSimulatedOrder = !quote.settings.isLiveOperationsEnabled;
 
@@ -150,66 +181,92 @@ orderRouter.post('/', requireApprovedStudent, async (req: Request, res: Response
     const initialPaymentStatus = 'PAYMENT_PENDING';
     const initialCashStatus = isCash ? 'CASH_PENDING' : 'NOT_APPLICABLE';
 
-    const order = await prisma.order.create({
-      data: {
-        orderCode,
-        idempotencyKey: parsed.idempotencyKey,
-        deliveryPin,
-        studentId: studentProfile.id,
-        serviceAreaId: quote.serviceArea.id,
-        deliveryLocationId: parsed.deliveryLocationId ?? null,
-        deliveryLocationName: quote.resolvedLocationName || parsed.deliveryLocationName.trim(),
-        latitude: quote.latitude,
-        longitude: quote.longitude,
-        deliveryInstructions: parsed.deliveryInstructions?.trim() || null,
-        priceConfigId: quote.priceConfig.id,
-        pricePerLitrePaiseSnapshot: quote.priceConfig.pricePerLitrePaise,
-        petrolSubtotalPaise: quote.breakdown.petrolSubtotalPaise,
-        deliveryChargePaise: quote.breakdown.deliveryChargePaise,
-        feesPaise: quote.breakdown.feesPaise,
-        discountPaise: quote.breakdown.discountPaise,
-        totalAmountPaise: quote.breakdown.totalAmountPaise,
-        status: initialStatus,
-        paymentMethod: parsed.paymentMethod,
-        paymentStatus: initialPaymentStatus,
-        cashCollectionStatus: initialCashStatus,
-        isSimulated: isSimulatedOrder,
-        googleMapsUrl,
-        items: {
-          create: {
-            quantityOptionId: quote.quantityOption.id,
-            labelSnapshot: quote.quantityOption.label,
-            quantityMlSnapshot: quote.quantityOption.quantityMl,
-            unitPricePerLitrePaise: quote.priceConfig.pricePerLitrePaise,
-            subtotalPaise: quote.breakdown.petrolSubtotalPaise,
+    const createOrderWithCode = (orderCode: string): Promise<OrderWithDetails> =>
+      prisma.order.create({
+        data: {
+          orderCode,
+          idempotencyKey: parsed.idempotencyKey,
+          deliveryPin: deliveryPinHash,
+          studentId: studentProfile.id,
+          serviceAreaId: quote.serviceArea.id,
+          deliveryLocationId: parsed.deliveryLocationId ?? null,
+          deliveryLocationName: quote.resolvedLocationName || parsed.deliveryLocationName.trim(),
+          latitude: quote.latitude,
+          longitude: quote.longitude,
+          deliveryInstructions: parsed.deliveryInstructions?.trim() || null,
+          priceConfigId: quote.priceConfig.id,
+          pricePerLitrePaiseSnapshot: quote.priceConfig.pricePerLitrePaise,
+          petrolSubtotalPaise: quote.breakdown.petrolSubtotalPaise,
+          deliveryChargePaise: quote.breakdown.deliveryChargePaise,
+          feesPaise: quote.breakdown.feesPaise,
+          discountPaise: quote.breakdown.discountPaise,
+          totalAmountPaise: quote.breakdown.totalAmountPaise,
+          status: initialStatus,
+          paymentMethod: parsed.paymentMethod,
+          paymentStatus: initialPaymentStatus,
+          cashCollectionStatus: initialCashStatus,
+          isSimulated: isSimulatedOrder,
+          googleMapsUrl,
+          items: {
+            create: {
+              quantityOptionId: quote.quantityOption.id,
+              labelSnapshot: quote.quantityOption.label,
+              quantityMlSnapshot: quote.quantityOption.quantityMl,
+              unitPricePerLitrePaise: quote.priceConfig.pricePerLitrePaise,
+              subtotalPaise: quote.breakdown.petrolSubtotalPaise,
+            },
+          },
+          payment: {
+            create: {
+              provider: isCash ? 'CASH' : 'RAZORPAY_TEST',
+              method: parsed.paymentMethod,
+              amountPaise: quote.breakdown.totalAmountPaise,
+              status: 'PAYMENT_PENDING',
+              verifiedViaWebhook: false,
+            },
+          },
+          statusHistory: {
+            create: {
+              fromStatus: null,
+              toStatus: initialStatus,
+              changedByUserId: req.user!.id,
+              note: isCash
+                ? 'Order placed with Cash on Delivery (CASH_PENDING)'
+                : 'Order placed awaiting UPI confirmation',
+            },
           },
         },
-        payment: {
-          create: {
-            provider: isCash ? 'CASH' : 'RAZORPAY_TEST',
-            method: parsed.paymentMethod,
-            amountPaise: quote.breakdown.totalAmountPaise,
-            status: 'PAYMENT_PENDING',
-            verifiedViaWebhook: false,
-          },
-        },
-        statusHistory: {
-          create: {
-            fromStatus: null,
-            toStatus: initialStatus,
-            changedByUserId: req.user!.id,
-            note: isCash
-              ? 'Order placed with Cash on Delivery (CASH_PENDING)'
-              : 'Order placed awaiting UPI confirmation',
-          },
-        },
-      },
-      include: {
-        items: true,
-        payment: true,
-        statusHistory: { orderBy: { createdAt: 'asc' } },
-      },
+      include: ORDER_DETAIL_INCLUDE,
     });
+
+    // P0-6 (D2/D3): retry on an order-code collision, and handle the
+    // idempotency race — a concurrent duplicate that passed the check
+    // above returns the deduplicated 200 instead of a 500.
+    let order: OrderWithDetails | null = null;
+    let orderCode = generateOrderCode();
+    for (let attempt = 0; attempt < 3 && !order; attempt++) {
+      try {
+        order = await createOrderWithCode(orderCode);
+      } catch (err) {
+        const violation = toUniqueViolation(err);
+        if (violation?.target.includes('idempotencyKey')) {
+          const raced = await prisma.order.findUnique({
+            where: { idempotencyKey: parsed.idempotencyKey },
+            include: ORDER_DETAIL_INCLUDE,
+          });
+          if (raced) {
+            res.status(200).json({ order: sanitizeOrder(raced), deduplicated: true });
+            return;
+          }
+        }
+        if (violation?.target.includes('orderCode') && attempt < 2) {
+          orderCode = generateOrderCode();
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (!order) throw new AppError('Could not create order. Please try again.', 500);
 
     await recordAuditLog({
       actorUserId: req.user!.id,
@@ -241,7 +298,9 @@ orderRouter.post('/', requireApprovedStudent, async (req: Request, res: Response
       });
     }
 
-    res.status(201).json({ order });
+    // P0-8: the plaintext PIN is returned exactly once, here, at creation.
+    // Every other response strips it (see sanitizeOrder).
+    res.status(201).json({ order: { ...sanitizeOrder(order), deliveryPin } });
   } catch (err) {
     next(err);
   }
@@ -252,13 +311,17 @@ orderRouter.get('/my', requireApprovedStudent, async (req: Request, res: Respons
     const studentProfile = await prisma.studentProfile.findUnique({ where: { userId: req.user!.id } });
     if (!studentProfile) throw new AppError('Student profile not found', 404);
 
-    const orders = await prisma.order.findMany({
-      where: { studentId: studentProfile.id },
-      include: { items: true, payment: true, statusHistory: { orderBy: { createdAt: 'asc' } } },
-      orderBy: { createdAt: 'desc' },
+    // P0-10: paginate (default 25, max 100) instead of returning every order.
+    const { limit, cursor } = parsePagination(req);
+    const rows = await prisma.order.findMany({
+      where: { studentId: studentProfile.id, ...(cursorWhere(cursor) ?? {}) },
+      include: ORDER_DETAIL_INCLUDE,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
     });
+    const { items, page } = toPage(rows, limit);
 
-    res.json({ orders });
+    res.json({ orders: sanitizeOrders(items), page });
   } catch (err) {
     next(err);
   }
@@ -283,7 +346,8 @@ orderRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) 
       throw new AppError('Access denied', 403);
     }
 
-    res.json({ order });
+    // P0-8: never return the delivery PIN (now a bcrypt hash) in a read.
+    res.json({ order: sanitizeOrder(order) });
   } catch (err) {
     next(err);
   }
@@ -316,7 +380,7 @@ orderRouter.post('/:id/cancel', requireApprovedStudent, async (req: Request, res
           },
         },
       },
-      include: { items: true, payment: true, statusHistory: { orderBy: { createdAt: 'asc' } } },
+      include: ORDER_DETAIL_INCLUDE,
     });
 
     sendOrderPushNotification({
@@ -327,7 +391,7 @@ orderRouter.post('/:id/cancel', requireApprovedStudent, async (req: Request, res
       deliveryLocationName: updated.deliveryLocationName,
     }).catch(() => {});
 
-    res.json({ order: updated });
+    res.json({ order: sanitizeOrder(updated) });
   } catch (err) {
     next(err);
   }

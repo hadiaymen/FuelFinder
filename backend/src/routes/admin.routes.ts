@@ -1,41 +1,84 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
+import bcrypt from 'bcryptjs';
 import { authenticate, requireRoles } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { AppError } from '../middleware/errorHandler';
 import { recordAuditLog } from '../services/audit.service';
 import { notifyAdminsOfNewOrder } from '../services/telegram.service';
 import { sendOrderPushNotification } from '../services/push.service';
+import { assertTransition } from '../lib/orderStateMachine';
+import { sanitizeOrder, sanitizeOrders } from '../lib/orderSerializer';
+import { parsePagination, cursorWhere, toPage } from '../lib/pagination';
 
 export const adminRouter = Router();
 
 adminRouter.use(authenticate, requireRoles('PRIMARY_ADMIN', 'COLLABORATOR_ADMIN'));
+
+const MAX_PIN_ATTEMPTS = 5;
+
+/**
+ * Verify the delivery PIN against the stored bcrypt hash (P0-8).
+ * Orders created before this fix store the PIN in plaintext; accept such
+ * a PIN once and upgrade the stored value to a hash.
+ */
+async function verifyDeliveryPin(
+  submittedPin: string,
+  order: { id: string; deliveryPin: string },
+): Promise<boolean> {
+  try {
+    if (await bcrypt.compare(submittedPin, order.deliveryPin)) return true;
+  } catch {
+    // Stored value is not a bcrypt hash (legacy plaintext PIN) — fall through.
+  }
+  if (/^\d{4}$/.test(order.deliveryPin) && submittedPin === order.deliveryPin) {
+    await prisma.order.update({
+      where: { id: order.id },
+      data: { deliveryPin: await bcrypt.hash(submittedPin, 10) },
+    });
+    return true;
+  }
+  return false;
+}
 
 adminRouter.get('/overview', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
-    const [orders, items, studentsCount, pendingStudentsCount, settings] = await Promise.all([
-      prisma.order.findMany(),
-      prisma.orderItem.findMany(),
+    // P0-10 (D7/D8/F1): count/aggregate in the database instead of loading
+    // every order and order item into memory and summing in JavaScript.
+    // Response shape is unchanged.
+    const [
+      totalOrders,
+      incomingOrders,
+      activeOrders,
+      completedOrders,
+      cancelledOrders,
+      todayOrders,
+      revenue,
+      ml,
+      studentsCount,
+      pendingStudentsCount,
+      settings,
+    ] = await Promise.all([
+      prisma.order.count(),
+      prisma.order.count({
+        where: { status: { in: ['ORDER_PLACED', 'PAYMENT_PENDING', 'PAYMENT_CONFIRMED', 'ADMIN_REVIEWING'] } },
+      }),
+      prisma.order.count({ where: { status: { in: ['ACCEPTED', 'DELIVERY_IN_PROGRESS'] } } }),
+      prisma.order.count({ where: { status: 'COMPLETED' } }),
+      prisma.order.count({ where: { status: { in: ['CANCELLED', 'REJECTED', 'PAYMENT_FAILED'] } } }),
+      prisma.order.count({ where: { createdAt: { gte: startOfToday } } }),
+      prisma.order.aggregate({
+        _sum: { totalAmountPaise: true },
+        where: { paymentStatus: 'PAYMENT_CONFIRMED' },
+      }),
+      prisma.orderItem.aggregate({ _sum: { quantityMlSnapshot: true } }),
       prisma.studentProfile.count(),
       prisma.studentProfile.count({ where: { verificationStatus: 'PENDING' } }),
       prisma.applicationSetting.findUnique({ where: { id: 'singleton' } }),
     ]);
-
-    const totalOrders = orders.length;
-    const incomingOrders = orders.filter((o) =>
-      ['ORDER_PLACED', 'PAYMENT_PENDING', 'PAYMENT_CONFIRMED', 'ADMIN_REVIEWING'].includes(o.status)
-    ).length;
-    const activeOrders = orders.filter((o) => ['ACCEPTED', 'DELIVERY_IN_PROGRESS'].includes(o.status)).length;
-    const completedOrders = orders.filter((o) => o.status === 'COMPLETED').length;
-    const cancelledOrders = orders.filter((o) => ['CANCELLED', 'REJECTED', 'PAYMENT_FAILED'].includes(o.status)).length;
-    const todayOrders = orders.filter((o) => o.createdAt >= startOfToday).length;
-    const totalRevenuePaise = orders
-      .filter((o) => o.paymentStatus === 'PAYMENT_CONFIRMED')
-      .reduce((acc, o) => acc + o.totalAmountPaise, 0);
-    const totalMlRequested = items.reduce((acc, i) => acc + i.quantityMlSnapshot, 0);
 
     res.json({
       totalOrders,
@@ -44,8 +87,8 @@ adminRouter.get('/overview', async (_req: Request, res: Response, next: NextFunc
       completedOrders,
       cancelledOrders,
       todayOrders,
-      totalRevenuePaise,
-      totalLitresRequested: totalMlRequested / 1000,
+      totalRevenuePaise: revenue._sum.totalAmountPaise ?? 0,
+      totalLitresRequested: (ml._sum.quantityMlSnapshot ?? 0) / 1000,
       studentsCount,
       pendingStudentsCount,
       settings,
@@ -69,8 +112,13 @@ adminRouter.get('/orders', async (req: Request, res: Response, next: NextFunctio
       statusFilter = ['CANCELLED', 'REJECTED', 'PAYMENT_FAILED'];
     }
 
-    const orders = await prisma.order.findMany({
-      where: statusFilter ? { status: { in: statusFilter } } : undefined,
+    // P0-10: paginate (default 25, max 100) instead of returning every order.
+    const { limit, cursor } = parsePagination(req);
+    const rows = await prisma.order.findMany({
+      where: {
+        ...(statusFilter ? { status: { in: statusFilter } } : {}),
+        ...(cursorWhere(cursor) ?? {}),
+      },
       include: {
         items: true,
         payment: true,
@@ -81,10 +129,12 @@ adminRouter.get('/orders', async (req: Request, res: Response, next: NextFunctio
           },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
     });
+    const { items, page } = toPage(rows, limit);
 
-    res.json({ orders });
+    res.json({ orders: sanitizeOrders(items), page });
   } catch (err) {
     next(err);
   }
@@ -116,12 +166,30 @@ adminRouter.patch('/orders/:id/status', async (req: Request, res: Response, next
     });
     if (!existing) throw new AppError('Order not found', 404);
 
+    // P0-7: enforce the order state machine — terminal states cannot be
+    // left, and impossible jumps (e.g. PAYMENT_PENDING straight to
+    // COMPLETED) are rejected with 400.
+    assertTransition(existing.status, parsed.status);
+
     if (parsed.status === 'COMPLETED') {
-      if (!parsed.deliveryPin || parsed.deliveryPin !== existing.deliveryPin) {
-        throw new AppError('Valid 4-digit student delivery PIN is required to complete delivery', 400);
+      // COMPLETED requires payment confirmed (cash orders: cash collected,
+      // which also sets paymentStatus to PAYMENT_CONFIRMED).
+      if (existing.paymentStatus !== 'PAYMENT_CONFIRMED') {
+        throw new AppError('Payment must be confirmed before completing delivery', 400);
       }
-      if (existing.paymentMethod === 'CASH' && existing.cashCollectionStatus !== 'CASH_COLLECTED') {
-        throw new AppError('Confirm cash collection before completing a cash order', 400);
+      if (existing.pinFailedAttempts >= MAX_PIN_ATTEMPTS) {
+        throw new AppError(
+          'Too many failed PIN attempts for this order. Confirm the PIN with the student before completing delivery.',
+          429,
+        );
+      }
+      // P0-8: PIN is verified against its bcrypt hash, never read back.
+      if (!parsed.deliveryPin || !(await verifyDeliveryPin(parsed.deliveryPin, existing))) {
+        await prisma.order.update({
+          where: { id: existing.id },
+          data: { pinFailedAttempts: { increment: 1 } },
+        });
+        throw new AppError('Valid 4-digit student delivery PIN is required to complete delivery', 400);
       }
     }
 
@@ -130,7 +198,7 @@ adminRouter.patch('/orders/:id/status', async (req: Request, res: Response, next
       data: {
         status: parsed.status,
         ...(parsed.status === 'COMPLETED'
-          ? { pinVerifiedAt: new Date(), pinVerifiedByAdminId: admin.id }
+          ? { pinVerifiedAt: new Date(), pinVerifiedByAdminId: admin.id, pinFailedAttempts: 0 }
           : {}),
         statusHistory: {
           create: {
@@ -161,7 +229,7 @@ adminRouter.patch('/orders/:id/status', async (req: Request, res: Response, next
       deliveryLocationName: updated.deliveryLocationName,
     }).catch(() => {});
 
-    res.json({ order: updated });
+    res.json({ order: sanitizeOrder(updated) });
   } catch (err) {
     next(err);
   }
@@ -231,7 +299,7 @@ adminRouter.post('/orders/:id/collect-cash', async (req: Request, res: Response,
       ipAddress: req.ip,
     });
 
-    res.json({ order: updated, receiptNumber });
+    res.json({ order: sanitizeOrder(updated), receiptNumber });
   } catch (err) {
     next(err);
   }
@@ -240,16 +308,23 @@ adminRouter.post('/orders/:id/collect-cash', async (req: Request, res: Response,
 adminRouter.get('/students', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-    const students = await prisma.studentProfile.findMany({
-      where: status ? { verificationStatus: status } : undefined,
+    // P0-10: paginate (default 25, max 100).
+    const { limit, cursor } = parsePagination(req);
+    const rows = await prisma.studentProfile.findMany({
+      where: {
+        ...(status ? { verificationStatus: status } : {}),
+        ...(cursorWhere(cursor) ?? {}),
+      },
       include: {
         user: {
           select: { id: true, email: true, phone: true, fullName: true, isActive: true, createdAt: true },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
     });
-    res.json({ students });
+    const { items, page } = toPage(rows, limit);
+    res.json({ students: items, page });
   } catch (err) {
     next(err);
   }
@@ -319,24 +394,30 @@ adminRouter.put('/pricing', async (req: Request, res: Response, next: NextFuncti
     const parsed = schema.parse(req.body);
     const admin = await prisma.administrator.findUnique({ where: { userId: req.user!.id } });
 
-    await prisma.priceConfiguration.updateMany({ where: { isActive: true }, data: { isActive: false } });
-    const priceConfig = await prisma.priceConfiguration.create({
-      data: {
-        pricePerLitrePaise: parsed.pricePerLitrePaise,
-        platformFeePaise: parsed.platformFeePaise,
-        promoDiscountPaise: parsed.promoDiscountPaise,
-        isActive: true,
-        createdByAdminId: admin?.id,
-      },
-    });
+    // P0-9 (D6): deactivate + create must be atomic. A crash or a
+    // concurrent second PUT between the two writes used to leave zero (or
+    // two) active price configs, which breaks every quote and order.
+    const { priceConfig, deliveryCharge } = await prisma.$transaction(async (tx) => {
+      await tx.priceConfiguration.updateMany({ where: { isActive: true }, data: { isActive: false } });
+      const pc = await tx.priceConfiguration.create({
+        data: {
+          pricePerLitrePaise: parsed.pricePerLitrePaise,
+          platformFeePaise: parsed.platformFeePaise,
+          promoDiscountPaise: parsed.promoDiscountPaise,
+          isActive: true,
+          createdByAdminId: admin?.id,
+        },
+      });
 
-    await prisma.deliveryCharge.updateMany({ where: { isActive: true }, data: { isActive: false } });
-    const deliveryCharge = await prisma.deliveryCharge.create({
-      data: {
-        label: 'CUSAT SOE Standard Delivery',
-        chargePaise: parsed.deliveryChargePaise,
-        isActive: true,
-      },
+      await tx.deliveryCharge.updateMany({ where: { isActive: true }, data: { isActive: false } });
+      const dc = await tx.deliveryCharge.create({
+        data: {
+          label: 'CUSAT SOE Standard Delivery',
+          chargePaise: parsed.deliveryChargePaise,
+          isActive: true,
+        },
+      });
+      return { priceConfig: pc, deliveryCharge: dc };
     });
 
     await recordAuditLog({
@@ -406,9 +487,12 @@ adminRouter.patch('/service-area/:id', async (req: Request, res: Response, next:
   }
 });
 
-adminRouter.get('/payments', async (_req: Request, res: Response, next: NextFunction) => {
+adminRouter.get('/payments', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const payments = await prisma.payment.findMany({
+    // P0-10: paginate (default 25, max 100).
+    const { limit, cursor } = parsePagination(req);
+    const rows = await prisma.payment.findMany({
+      where: { ...(cursorWhere(cursor) ?? {}) },
       include: {
         order: {
           select: {
@@ -422,9 +506,11 @@ adminRouter.get('/payments', async (_req: Request, res: Response, next: NextFunc
         },
         transactions: true,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
     });
-    res.json({ payments });
+    const { items, page } = toPage(rows, limit);
+    res.json({ payments: items, page });
   } catch (err) {
     next(err);
   }

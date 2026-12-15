@@ -7,7 +7,13 @@ import { getPublicVapidKey } from '../services/push.service';
 export const notificationRouter = Router();
 
 notificationRouter.get('/vapid-public-key', (_req: Request, res: Response) => {
-  res.json({ publicKey: getPublicVapidKey() });
+  try {
+    res.json({ publicKey: getPublicVapidKey() });
+  } catch {
+    // P0-4: in production the VAPID key pair must be configured; without it
+    // push is unavailable rather than silently broken after each restart.
+    res.status(503).json({ error: 'Push notifications are not configured' });
+  }
 });
 
 const subscribeSchema = z.object({

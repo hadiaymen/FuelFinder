@@ -4,10 +4,27 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 
 async function main() {
+  // P0-2: the seed used to contain hardcoded, publicly known passwords
+  // (Admin@1234 / Student@1234) committed to a public repo. Passwords now
+  // come from the environment, and the seed refuses to run in production
+  // unless explicitly allowed — a seed must never create known-credential
+  // accounts against a live database by accident.
+  const nodeEnv = process.env.NODE_ENV || 'development';
+  if (nodeEnv === 'production' && process.env.SEED_ALLOW_PRODUCTION !== 'true') {
+    console.error('[Seed] Refusing to run in production without SEED_ALLOW_PRODUCTION=true');
+    process.exit(1);
+  }
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+  const studentPassword = process.env.SEED_STUDENT_PASSWORD;
+  if (!adminPassword || !studentPassword) {
+    console.error('[Seed] SEED_ADMIN_PASSWORD and SEED_STUDENT_PASSWORD must both be set');
+    process.exit(1);
+  }
+
   console.log('[Seed] Seeding CAMPUS FUEL (CUSAT SOE — Simulated/Demo Mode)...');
 
-  const adminPass = await bcrypt.hash('Admin@1234', 10);
-  const studentPass = await bcrypt.hash('Student@1234', 10);
+  const adminPass = await bcrypt.hash(adminPassword, 10);
+  const studentPass = await bcrypt.hash(studentPassword, 10);
 
   // 1. Primary Administrator
   const primaryUser = await prisma.user.upsert({

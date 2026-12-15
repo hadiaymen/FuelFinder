@@ -7,6 +7,8 @@ import { env } from '../config/env';
 import { AppError } from '../middleware/errorHandler';
 import { recordAuditLog } from '../services/audit.service';
 import { sendOrderPushNotification } from '../services/push.service';
+import { assertPaymentTransition } from '../lib/orderStateMachine';
+import { sanitizeOrder } from '../lib/orderSerializer';
 
 export const paymentRouter = Router();
 
@@ -90,8 +92,13 @@ paymentRouter.post('/simulate-upi', authenticate, requireApprovedStudent, async 
       throw new AppError('Cash orders cannot be marked paid via UPI simulation', 400);
     }
 
-    const txRef = `sim_upi_${Date.now()}`;
+    // P0-7: a simulated payment may only be applied while the order is
+    // awaiting payment. A cancelled/completed order can never be
+    // resurrected as PAYMENT_CONFIRMED by this endpoint.
     const nextPaymentStatus = outcome === 'SUCCESS' ? 'PAYMENT_CONFIRMED' : 'PAYMENT_FAILED';
+    assertPaymentTransition(order.status, nextPaymentStatus);
+
+    const txRef = `sim_upi_${Date.now()}`;
     const nextOrderStatus = outcome === 'SUCCESS' ? 'PAYMENT_CONFIRMED' : 'PAYMENT_FAILED';
 
     const updated = await prisma.$transaction(async (tx) => {
@@ -160,7 +167,8 @@ paymentRouter.post('/simulate-upi', authenticate, requireApprovedStudent, async 
       console.warn('[PushNotifyError]', err);
     });
 
-    res.json({ order: updated });
+    // P0-8: never return the delivery PIN (now a bcrypt hash) in a response.
+    res.json({ order: sanitizeOrder(updated) });
   } catch (err) {
     next(err);
   }
@@ -204,6 +212,21 @@ paymentRouter.post('/webhook/razorpay', async (req: Request, res: Response, next
 
     const isCaptured = event === 'payment.captured' || event === 'order.paid';
     const nextStatus = isCaptured ? 'PAYMENT_CONFIRMED' : 'PAYMENT_FAILED';
+
+    // P0-7: a webhook may only move an order that is awaiting payment.
+    // Already-confirmed payments are acknowledged without duplicating the
+    // transaction/status history (webhook retries); terminal orders are
+    // acknowledged without any state change so a payment event can never
+    // resurrect a cancelled or completed order. (Full webhook hardening —
+    // raw-body signature verification, idempotency, amount checks — is P1.)
+    if (payment.order.paymentStatus === 'PAYMENT_CONFIRMED' && isCaptured) {
+      res.json({ ok: true, duplicate: true });
+      return;
+    }
+    if (!['PAYMENT_PENDING', 'PAYMENT_FAILED'].includes(payment.order.status)) {
+      res.json({ ok: true, ignored: true });
+      return;
+    }
 
     await prisma.$transaction(async (tx) => {
       await tx.payment.update({
