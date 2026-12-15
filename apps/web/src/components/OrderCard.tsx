@@ -32,6 +32,11 @@ export function OrderCard({ order, linkPrefix = '/orders' }: { order: Order; lin
             {order.receiptNumber && (
               <p className="text-xs text-brand-mocha">Receipt {order.receiptNumber}</p>
             )}
+            {order.payment?.providerPaymentId && (
+              <p className="text-xs text-brand-mocha">
+                UTR {order.payment.providerPaymentId}
+              </p>
+            )}
           </div>
         </CardContent>
       </Card>

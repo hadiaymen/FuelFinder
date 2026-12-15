@@ -35,6 +35,7 @@ export function AdminOrderDetail() {
   const [targetStatus, setTargetStatus] = useState<OrderStatus | ''>('');
   const [pin, setPin] = useState('');
   const [note, setNote] = useState('');
+  const [upiUtr, setUpiUtr] = useState('');
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -105,6 +106,38 @@ export function AdminOrderDetail() {
     }
   };
 
+  // Direct UPI: the student pays the merchant's own UPI ID, so there is no
+  // gateway callback. Confirm ONLY after checking your own GPay/bank that
+  // the money for this order actually arrived.
+  const confirmUpiPayment = async () => {
+    if (!id || !order) return;
+    const utr = upiUtr.trim() || order.payment?.providerPaymentId || 'no UTR recorded';
+    if (
+      !window.confirm(
+        `Confirm the UPI payment for ${order.orderCode} (${utr})? Only confirm after checking your GPay/bank that the money actually arrived. This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setActionError(null);
+    setActionOk(null);
+    try {
+      const { order: updated } = await api.adminConfirmUpiPayment(id, {
+        upiTransactionId: upiUtr.trim() || undefined,
+      });
+      setOrder(updated);
+      setUpiUtr('');
+      setActionOk(`UPI payment confirmed for ${updated.orderCode}.`);
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.message : 'Could not confirm the UPI payment.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (loading) return <LoadingState label="Loading order…" />;
   if (error || !order) {
     return (
@@ -117,6 +150,9 @@ export function AdminOrderDetail() {
   const item = order.items?.[0];
   const needsCash =
     order.paymentMethod === 'CASH' && order.cashCollectionStatus !== 'CASH_COLLECTED';
+  const needsUpiConfirm =
+    order.paymentMethod === 'UPI' && order.paymentStatus === 'PAYMENT_PENDING';
+  const submittedUtr = order.payment?.providerPaymentId ?? null;
 
   return (
     <div className="space-y-6">
@@ -216,6 +252,55 @@ export function AdminOrderDetail() {
           </CardContent>
         </Card>
       </div>
+
+      {order.paymentMethod === 'UPI' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>UPI payment (direct, no gateway)</CardTitle>
+            <CardDescription>
+              The student pays the merchant&apos;s UPI ID directly. There is no automatic
+              confirmation — check your own GPay/bank before confirming.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex justify-between text-sm">
+              <span className="text-brand-mocha">Amount</span>
+              <span className="font-semibold">{formatPaise(order.totalAmountPaise)}</span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-brand-mocha">Student&apos;s submitted UTR</span>
+              <span className="font-mono font-medium">{submittedUtr ?? 'Not submitted yet'}</span>
+            </div>
+            {order.paymentStatus === 'PAYMENT_CONFIRMED' && (
+              <p className="text-sm text-brand-mocha">
+                Confirmed
+                {submittedUtr ? ` (UTR ${submittedUtr})` : ''}.
+              </p>
+            )}
+            {needsUpiConfirm && (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="upiUtr">UTR to confirm (optional — uses the submitted one if left blank)</Label>
+                  <Input
+                    id="upiUtr"
+                    value={upiUtr}
+                    onChange={(e) => setUpiUtr(e.target.value)}
+                    placeholder={submittedUtr ?? 'e.g. 123456789012'}
+                    maxLength={64}
+                  />
+                </div>
+                <Button onClick={() => void confirmUpiPayment()} disabled={busy}>
+                  {busy ? 'Confirming…' : 'Confirm UPI payment'}
+                </Button>
+                <p className="text-sm text-brand-mocha">
+                  Only confirm after you have checked your GPay/bank and the money for this
+                  order has actually arrived. A confirmation cannot be undone.
+                </p>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

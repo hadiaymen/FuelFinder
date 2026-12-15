@@ -39,6 +39,12 @@ export const env = {
   razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
   razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
+  // Direct UPI (no gateway): customers pay the merchant's own UPI ID
+  // directly from any UPI app. Confirmation is manual — the admin checks
+  // their own GPay/bank and confirms the order. Leave MERCHANT_UPI_ID
+  // empty to disable direct UPI (initiate then returns 503).
+  merchantUpiId: process.env.MERCHANT_UPI_ID || '',
+  merchantUpiName: process.env.MERCHANT_UPI_NAME || 'Hadi Aymen',
   vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
   vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
   vapidSubject: process.env.VAPID_SUBJECT || 'mailto:support@campusfuel.app',

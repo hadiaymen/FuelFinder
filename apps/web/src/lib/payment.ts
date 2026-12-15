@@ -1,95 +1,38 @@
-import { api } from './api';
-import type { Order } from './types';
+import QRCode from 'qrcode';
+import { api, ApiError } from './api';
+import type { Order, UpiPaymentDetails } from './types';
 
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
-  }
-}
-
-export type PaymentOutcome =
-  | { kind: 'not-configured' }
-  | { kind: 'script-failed' }
-  | { kind: 'dismissed' }
-  | { kind: 'confirmed'; order: Order }
-  | { kind: 'failed' }
-  | { kind: 'still-processing'; order: Order };
-
-function loadRazorpayScript(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
-
-async function pollForConfirmation(
-  orderId: string,
-  onUpdate?: (order: Order) => void,
-): Promise<PaymentOutcome> {
-  for (let i = 0; i < 15; i++) {
-    await new Promise((r) => setTimeout(r, 2000));
-    try {
-      const { order } = await api.getOrder(orderId);
-      onUpdate?.(order);
-      if (order.paymentStatus === 'PAYMENT_CONFIRMED') return { kind: 'confirmed', order };
-      if (order.paymentStatus === 'PAYMENT_FAILED') return { kind: 'failed' };
-    } catch {
-      break;
-    }
-  }
-  try {
-    const { order } = await api.getOrder(orderId);
-    onUpdate?.(order);
-    return { kind: 'still-processing', order };
-  } catch {
-    return { kind: 'still-processing', order: null as unknown as Order };
-  }
-}
+export type UpiInitiateOutcome =
+  | { kind: 'details'; upi: UpiPaymentDetails }
+  | { kind: 'not-configured' };
 
 /**
- * Real Razorpay UPI payment flow for an existing order.
+ * Direct UPI payment initiation — no gateway, no Razorpay.
  *
- * - Calls POST /api/payments/initiate.
- * - If the backend has no real Razorpay key (it falls back to
- *   'rzp_test_demo_key'), returns 'not-configured' — the caller must show an
- *   honest message instead of opening a fake checkout.
- * - Otherwise opens the real Razorpay checkout; the result is confirmed only
- *   when the order's paymentStatus flips via the server-side webhook.
+ * Calls POST /api/payments/initiate and returns the merchant's UPI details
+ * (VPA, amount, intent URL / QR payload). The customer pays the merchant
+ * directly from any UPI app; confirmation is manual — the admin checks
+ * their own GPay/bank and confirms the order. Returns 'not-configured'
+ * when the server has no merchant UPI ID, so the caller can show an
+ * honest message instead of a payment screen.
  */
-export async function startUpiPayment(
-  order: Order,
-  onUpdate?: (order: Order) => void,
-): Promise<PaymentOutcome> {
-  const init = await api.initiatePayment(order.id);
-  const keyId = (init.razorpayTestKeyId || '').trim();
-  if (!keyId || keyId === 'rzp_test_demo_key' || !keyId.startsWith('rzp_test_')) {
-    return { kind: 'not-configured' };
+export async function initiateUpiPayment(order: Order): Promise<UpiInitiateOutcome> {
+  try {
+    const init = await api.initiatePayment(order.id);
+    if (!init.upi?.vpa || !init.upi?.intentUrl) return { kind: 'not-configured' };
+    return { kind: 'details', upi: init.upi };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 503) return { kind: 'not-configured' };
+    throw err;
   }
+}
 
-  const ok = await loadRazorpayScript();
-  if (!ok || !window.Razorpay) return { kind: 'script-failed' };
+/** Render the UPI intent URL as a QR code PNG data URL, generated locally. */
+export async function upiQrDataUrl(qrPayload: string): Promise<string> {
+  return QRCode.toDataURL(qrPayload, { width: 264, margin: 1, errorCorrectionLevel: 'M' });
+}
 
-  return new Promise((resolve) => {
-    const rzp = new window.Razorpay!({
-      key: keyId,
-      amount: init.amountPaise,
-      currency: init.currency || 'INR',
-      name: 'CampusFuel',
-      description: `Petrol order ${order.orderCode}`,
-      order_id: init.providerOrderId,
-      theme: { color: '#291C0E' },
-      handler: () => {
-        // Payment submitted in checkout; confirmation arrives via webhook.
-        void pollForConfirmation(order.id, onUpdate).then(resolve);
-      },
-      modal: {
-        ondismiss: () => resolve({ kind: 'dismissed' }),
-      },
-    });
-    rzp.open();
-  });
+/** Submit the UPI transaction reference (UTR) the customer got after paying. */
+export async function submitUpiReference(orderId: string, upiTransactionId: string) {
+  return api.submitUpiReference(orderId, upiTransactionId);
 }

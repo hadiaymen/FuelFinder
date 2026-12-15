@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Banknote, CreditCard, LocateFixed, MapPin } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { startUpiPayment as runUpiPayment } from '../lib/payment';
+import { DirectUpiPayment } from '../components/DirectUpiPayment';
 import type { Order, PublicConfig, QuoteResponse } from '../lib/types';
 import { formatLitres, formatPaise, newIdempotencyKey } from '../lib/format';
 import { useAuth } from '../lib/auth';
@@ -21,7 +21,7 @@ import {
 } from '../components/ui/dialog';
 import { StatusBadge } from '../components/StatusBadge';
 
-type Step = 'form' | 'quote' | 'created' | 'paying' | 'done';
+type Step = 'form' | 'quote' | 'created';
 
 export function NewOrder() {
   const { verificationStatus } = useAuth();
@@ -46,8 +46,6 @@ export function NewOrder() {
   const [pinOpen, setPinOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [payNote, setPayNote] = useState<string | null>(null);
-  const [payConfigured, setPayConfigured] = useState<boolean | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -162,47 +160,6 @@ export function NewOrder() {
       setStep('created');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not place the order.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const startUpiPayment = async () => {
-    if (!order) return;
-    setBusy(true);
-    setPayNote(null);
-    setError(null);
-    setStep('paying');
-    try {
-      const outcome = await runUpiPayment(order, (fresh) => setOrder(fresh));
-      if (outcome.kind === 'not-configured') {
-        setPayConfigured(false);
-        setPayNote(
-          'Online UPI checkout is not configured on the CampusFuel server yet (no Razorpay key). Your order is saved as payment-pending. You can pay by cash on delivery instead — contact an administrator to change the payment method — or wait until online payments are enabled.',
-        );
-        setStep('created');
-      } else if (outcome.kind === 'script-failed') {
-        setPayNote('Could not load the Razorpay checkout. Check your connection and try again.');
-        setStep('created');
-      } else if (outcome.kind === 'dismissed') {
-        setPayNote('Checkout was closed before payment. You can retry payment from the order page.');
-        setStep('created');
-      } else if (outcome.kind === 'confirmed') {
-        setOrder(outcome.order);
-        setPayNote(null);
-        setStep('done');
-      } else if (outcome.kind === 'failed') {
-        setPayNote('The payment was not confirmed by the gateway. You can retry payment from the order page.');
-        setStep('created');
-      } else {
-        setPayNote(
-          'Payment is still processing — the gateway has not confirmed it yet. Check the order page in a minute; do not pay twice.',
-        );
-        setStep('created');
-      }
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not start the payment.');
-      setStep('created');
     } finally {
       setBusy(false);
     }
@@ -386,7 +343,7 @@ export function NewOrder() {
                 <span>
                   <span className="block font-semibold">UPI (online)</span>
                   <span className={`block text-xs ${paymentMethod === 'UPI' ? 'text-brand-cream/80' : 'text-brand-mocha'}`}>
-                    Pay now through the payment gateway
+                    Pay directly to the merchant&apos;s UPI
                   </span>
                 </span>
               </button>
@@ -468,12 +425,10 @@ export function NewOrder() {
         </Card>
       )}
 
-      {(step === 'created' || step === 'paying' || step === 'done') && order && (
+      {step === 'created' && order && (
         <Card>
           <CardHeader>
-            <CardTitle>
-              {step === 'done' ? 'Order confirmed' : `Order ${order.orderCode} placed`}
-            </CardTitle>
+            <CardTitle>Order {order.orderCode} placed</CardTitle>
             <CardDescription className="flex flex-wrap items-center gap-2">
               <StatusBadge status={order.status} />
               <StatusBadge status={order.paymentStatus} />
@@ -507,23 +462,14 @@ export function NewOrder() {
               </Alert>
             )}
 
-            {payNote && (
-              <Alert variant={payConfigured === false ? 'warning' : 'info'}>{payNote}</Alert>
+            {order.paymentMethod === 'UPI' && order.paymentStatus === 'PAYMENT_PENDING' && (
+              <DirectUpiPayment order={order} onOrderChange={setOrder} />
+            )}
+            {order.paymentMethod === 'UPI' && order.paymentStatus === 'PAYMENT_CONFIRMED' && (
+              <Alert variant="info">Your UPI payment has been confirmed. Thank you!</Alert>
             )}
 
             <div className="flex flex-wrap gap-2">
-              {order.paymentMethod === 'UPI' &&
-                order.paymentStatus === 'PAYMENT_PENDING' &&
-                step !== 'paying' && (
-                  <Button onClick={() => void startUpiPayment()} disabled={busy}>
-                    {busy ? 'Starting payment…' : 'Pay by UPI now'}
-                  </Button>
-                )}
-              {step === 'paying' && (
-                <Button disabled>
-                  <CreditCard className="size-4" /> Payment window open…
-                </Button>
-              )}
               <Button variant="outline" asChild>
                 <Link to={`/orders/${order.id}`}>View order</Link>
               </Button>

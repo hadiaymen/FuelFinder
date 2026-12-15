@@ -5,6 +5,7 @@ import type {
   AuthResponse,
   DeliveryLocation,
   Order,
+  Payment,
   PaymentInitiateResponse,
   PriceConfig,
   DeliveryCharge,
@@ -196,11 +197,16 @@ export const api = {
   cancelOrder: (id: string) =>
     request<{ order: Order }>(`/api/orders/${id}/cancel`, { method: 'POST' }),
 
-  // --- Payments ---
+  // --- Payments (direct UPI — no gateway) ---
   initiatePayment: (orderId: string) =>
     request<PaymentInitiateResponse>('/api/payments/initiate', {
       method: 'POST',
       body: JSON.stringify({ orderId }),
+    }),
+  submitUpiReference: (orderId: string, upiTransactionId: string) =>
+    request<{ order: Order; payment: Payment }>(`/api/payments/${orderId}/upi-reference`, {
+      method: 'POST',
+      body: JSON.stringify({ upiTransactionId }),
     }),
 
   // --- Admin ---
@@ -218,6 +224,11 @@ export const api = {
   adminCollectCash: (id: string) =>
     request<{ order: Order; receiptNumber: string }>(`/api/admin/orders/${id}/collect-cash`, {
       method: 'POST',
+    }),
+  adminConfirmUpiPayment: (id: string, body: { upiTransactionId?: string }) =>
+    request<{ order: Order }>(`/api/admin/orders/${id}/confirm-upi-payment`, {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
   adminStudents: async (status?: string) => {
     const q = status ? `?status=${encodeURIComponent(status)}` : '';

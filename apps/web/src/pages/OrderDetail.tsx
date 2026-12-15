@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, MapPin, RefreshCw } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { startUpiPayment } from '../lib/payment';
+import { DirectUpiPayment } from '../components/DirectUpiPayment';
 import type { Order } from '../lib/types';
 import { formatDateTime, formatLitres, formatPaise, statusLabel } from '../lib/format';
 import { Button } from '../components/ui/button';
@@ -19,8 +19,6 @@ export function OrderDetail() {
   const [loading, setLoading] = useState(true);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [payNote, setPayNote] = useState<string | null>(null);
-  const [payBusy, setPayBusy] = useState(false);
 
   const load = useCallback(
     async (silent = false) => {
@@ -60,44 +58,8 @@ export function OrderDetail() {
     }
   };
 
-  const pay = async () => {
-    if (!order) return;
-    setPayBusy(true);
-    setPayNote(null);
-    setActionError(null);
-    try {
-      const outcome = await startUpiPayment(order, (fresh) => setOrder(fresh));
-      if (outcome.kind === 'not-configured') {
-        setPayNote(
-          'Online UPI checkout is not configured on the CampusFuel server yet (no Razorpay key). Your order stays payment-pending. Pay by cash on delivery instead — contact an administrator to change the payment method — or wait until online payments are enabled.',
-        );
-      } else if (outcome.kind === 'script-failed') {
-        setPayNote('Could not load the Razorpay checkout. Check your connection and try again.');
-      } else if (outcome.kind === 'dismissed') {
-        setPayNote('Checkout was closed before payment. You can retry payment here.');
-      } else if (outcome.kind === 'confirmed') {
-        setOrder(outcome.order);
-        setPayNote('Payment confirmed. Thank you!');
-      } else if (outcome.kind === 'failed') {
-        setPayNote('The payment was not confirmed by the gateway. You can retry payment here.');
-      } else {
-        setPayNote(
-          'Payment is still processing — the gateway has not confirmed it yet. Check back in a minute; do not pay twice.',
-        );
-      }
-    } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : 'Could not start the payment.');
-    } finally {
-      setPayBusy(false);
-    }
-  };
   const canCancel =
     order && ['ORDER_PLACED', 'PAYMENT_PENDING', 'ADMIN_REVIEWING'].includes(order.status);
-  const canPay =
-    order &&
-    order.paymentMethod === 'UPI' &&
-    order.paymentStatus === 'PAYMENT_PENDING' &&
-    order.status === 'PAYMENT_PENDING';
 
   if (loading) return <LoadingState label="Loading order…" />;
   if (error || !order) {
@@ -250,18 +212,22 @@ export function OrderDetail() {
         </CardContent>
       </Card>
 
-      {payNote && (
-        <Alert variant="info" title="Payment">
-          {payNote}
+      {order.paymentMethod === 'UPI' &&
+        order.paymentStatus === 'PAYMENT_PENDING' &&
+        order.status === 'PAYMENT_PENDING' && (
+          <DirectUpiPayment order={order} onOrderChange={setOrder} />
+        )}
+      {order.paymentMethod === 'UPI' && order.paymentStatus === 'PAYMENT_CONFIRMED' && (
+        <Alert variant="info" title="Payment confirmed">
+          Your UPI payment has been confirmed by the admin
+          {order.payment?.providerPaymentId
+            ? ` (reference ${order.payment.providerPaymentId})`
+            : ''}
+          . Thank you!
         </Alert>
       )}
 
       <div className="flex flex-wrap gap-2">
-        {canPay && (
-          <Button onClick={() => void pay()} disabled={payBusy}>
-            {payBusy ? 'Starting payment…' : 'Pay by UPI'}
-          </Button>
-        )}
         {canCancel && (
           <Button variant="destructive" onClick={() => void cancel()} disabled={busy}>
             {busy ? 'Cancelling…' : 'Cancel order'}

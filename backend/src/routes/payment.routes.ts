@@ -7,7 +7,7 @@ import { env } from '../config/env';
 import { AppError } from '../middleware/errorHandler';
 import { recordAuditLog } from '../services/audit.service';
 import { sendOrderPushNotification } from '../services/push.service';
-import { assertPaymentTransition } from '../lib/orderStateMachine';
+import { assertPaymentTransition, TERMINAL_STATUSES } from '../lib/orderStateMachine';
 import { sanitizeOrder } from '../lib/orderSerializer';
 
 export const paymentRouter = Router();
@@ -16,7 +16,32 @@ const initiateSchema = z.object({
   orderId: z.string().min(1),
 });
 
-// Razorpay Test Mode order creation / UPI intent
+/**
+ * Build a UPI intent URL (upi://pay?...) for a direct payment to the
+ * merchant's own UPI ID. The same URL is the QR payload — the frontend
+ * renders it as a QR code, so the customer can scan it from any UPI app.
+ * Amount is paise -> rupees with exactly 2 decimals, as UPI expects.
+ */
+function buildUpiIntentUrl(vpa: string, name: string, amountPaise: number, transactionNote: string): string {
+  const amountRupees = (amountPaise / 100).toFixed(2);
+  return (
+    'upi://pay?' +
+    `pa=${encodeURIComponent(vpa)}` +
+    `&pn=${encodeURIComponent(name)}` +
+    `&am=${amountRupees}` +
+    '&cu=INR' +
+    `&tn=${encodeURIComponent(transactionNote)}`
+  );
+}
+
+// Direct UPI payment initiation — no gateway, no Razorpay.
+//
+// The customer pays the merchant's own UPI ID (MERCHANT_UPI_ID) directly
+// from GPay / PhonePe / Paytm. Direct UPI has no server callback, so
+// nothing here marks an order paid: the customer submits their UPI
+// transaction reference (see /:orderId/upi-reference) and the ADMIN
+// confirms the payment only after checking their own GPay/bank (see
+// POST /api/admin/orders/:id/confirm-upi-payment).
 paymentRouter.post('/initiate', authenticate, requireApprovedStudent, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { orderId } = initiateSchema.parse(req.body);
@@ -29,20 +54,38 @@ paymentRouter.post('/initiate', authenticate, requireApprovedStudent, async (req
     if (order.paymentMethod !== 'UPI') {
       throw new AppError('Cash orders do not require online UPI initiation', 400);
     }
+    if ((TERMINAL_STATUSES as readonly string[]).includes(order.status)) {
+      throw new AppError(`Cannot initiate payment for an order in status ${order.status}`, 400);
+    }
+    if (order.paymentStatus === 'PAYMENT_CONFIRMED') {
+      throw new AppError('Payment is already confirmed for this order', 400);
+    }
 
-    const providerOrderId = `rzp_test_${order.orderCode.replace('#', '')}_${Date.now()}`;
+    const merchantVpa = env.merchantUpiId.trim();
+    if (!merchantVpa) {
+      throw new AppError(
+        'Direct UPI payments are not configured on the server yet (no merchant UPI ID). Please pay by cash on delivery or contact an administrator.',
+        503,
+      );
+    }
+    const merchantName = env.merchantUpiName.trim() || 'CampusFuel';
+    const intentUrl = buildUpiIntentUrl(merchantVpa, merchantName, order.totalAmountPaise, order.orderCode);
+
     const payment = await prisma.payment.upsert({
       where: { orderId: order.id },
       create: {
         orderId: order.id,
-        provider: 'RAZORPAY_TEST',
+        provider: 'DIRECT_UPI',
         method: 'UPI',
         amountPaise: order.totalAmountPaise,
         status: 'PAYMENT_PENDING',
-        providerOrderId,
+        providerOrderId: order.orderCode,
       },
       update: {
-        providerOrderId,
+        provider: 'DIRECT_UPI',
+        providerOrderId: order.orderCode,
+        amountPaise: order.totalAmountPaise,
+        status: 'PAYMENT_PENDING',
       },
     });
 
@@ -50,7 +93,7 @@ paymentRouter.post('/initiate', authenticate, requireApprovedStudent, async (req
       data: {
         paymentId: payment.id,
         eventType: 'INITIATED',
-        externalRef: providerOrderId,
+        externalRef: order.orderCode,
         amountPaise: order.totalAmountPaise,
         status: 'PAYMENT_PENDING',
       },
@@ -58,11 +101,85 @@ paymentRouter.post('/initiate', authenticate, requireApprovedStudent, async (req
 
     res.json({
       payment,
-      razorpayTestKeyId: env.razorpayKeyId || 'rzp_test_demo_key',
-      providerOrderId,
+      upi: {
+        vpa: merchantVpa,
+        name: merchantName,
+        amountPaise: order.totalAmountPaise,
+        currency: 'INR',
+        transactionNote: order.orderCode,
+        intentUrl,
+        qrPayload: intentUrl,
+      },
+      providerOrderId: order.orderCode,
       amountPaise: order.totalAmountPaise,
       currency: 'INR',
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const upiReferenceSchema = z.object({
+  upiTransactionId: z.string().trim().min(1).max(64),
+});
+
+// Customer submits the UPI transaction reference (UTR) they received from
+// their UPI app after paying the merchant directly. This only RECORDS the
+// reference — the order stays PAYMENT_PENDING. It is never treated as proof
+// of payment: only the admin, after checking their own GPay/bank, may
+// confirm the payment (POST /api/admin/orders/:id/confirm-upi-payment).
+paymentRouter.post('/:orderId/upi-reference', authenticate, requireApprovedStudent, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { upiTransactionId } = upiReferenceSchema.parse(req.body);
+    const orderId = String(req.params.orderId);
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { student: true, payment: true },
+    });
+    if (!order) throw new AppError('Order not found', 404);
+    if (order.student.userId !== req.user!.id) throw new AppError('Access denied', 403);
+    if (order.paymentMethod !== 'UPI') {
+      throw new AppError('Only UPI orders can have a UPI transaction reference', 400);
+    }
+    if ((TERMINAL_STATUSES as readonly string[]).includes(order.status)) {
+      throw new AppError(`Cannot submit a payment reference for an order in status ${order.status}`, 400);
+    }
+    if (order.paymentStatus === 'PAYMENT_CONFIRMED') {
+      throw new AppError('Payment is already confirmed for this order', 400);
+    }
+
+    const payment = await prisma.payment.upsert({
+      where: { orderId: order.id },
+      create: {
+        orderId: order.id,
+        provider: 'DIRECT_UPI',
+        method: 'UPI',
+        amountPaise: order.totalAmountPaise,
+        status: 'PAYMENT_PENDING',
+        providerOrderId: order.orderCode,
+        providerPaymentId: upiTransactionId,
+      },
+      update: {
+        providerPaymentId: upiTransactionId,
+      },
+    });
+
+    await prisma.paymentTransaction.create({
+      data: {
+        paymentId: payment.id,
+        eventType: 'UPI_REFERENCE_SUBMITTED',
+        externalRef: upiTransactionId,
+        amountPaise: order.totalAmountPaise,
+        status: 'PAYMENT_PENDING',
+      },
+    });
+
+    const updated = await prisma.order.findUnique({
+      where: { id: order.id },
+      include: { items: true, payment: true, statusHistory: { orderBy: { createdAt: 'asc' } } },
+    });
+    if (!updated) throw new AppError('Order not found', 404);
+    res.json({ order: sanitizeOrder(updated), payment });
   } catch (err) {
     next(err);
   }

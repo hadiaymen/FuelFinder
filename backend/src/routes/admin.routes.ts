@@ -7,7 +7,7 @@ import { AppError } from '../middleware/errorHandler';
 import { recordAuditLog } from '../services/audit.service';
 import { notifyAdminsOfNewOrder } from '../services/telegram.service';
 import { sendOrderPushNotification } from '../services/push.service';
-import { assertTransition } from '../lib/orderStateMachine';
+import { assertPaymentTransition, assertTransition } from '../lib/orderStateMachine';
 import { sanitizeOrder, sanitizeOrders } from '../lib/orderSerializer';
 import { parsePagination, cursorWhere, toPage } from '../lib/pagination';
 
@@ -300,6 +300,112 @@ adminRouter.post('/orders/:id/collect-cash', async (req: Request, res: Response,
     });
 
     res.json({ order: sanitizeOrder(updated), receiptNumber });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const confirmUpiSchema = z.object({
+  upiTransactionId: z.string().trim().min(1).max(64).optional(),
+});
+
+// Admin confirms a direct-UPI payment for a UPI order. Direct UPI has no
+// server callback, so this is a MANUAL confirmation: the admin must check
+// their own GPay/bank and only then confirm that the money arrived. The
+// student's submitted UTR (providerPaymentId) is used when the admin does
+// not pass one explicitly. P0-7: only an order awaiting payment can be
+// confirmed — terminal orders (COMPLETED / REJECTED / CANCELLED) can never
+// be resurrected by a payment confirmation.
+adminRouter.post('/orders/:id/confirm-upi-payment', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const parsed = confirmUpiSchema.parse(req.body);
+    const admin = await prisma.administrator.findUnique({ where: { userId: req.user!.id } });
+    if (!admin) throw new AppError('Administrator profile not found', 403);
+
+    const orderId = String(req.params.id);
+    const existing = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { student: true, payment: true },
+    });
+    if (!existing) throw new AppError('Order not found', 404);
+    if (existing.paymentMethod !== 'UPI') {
+      throw new AppError('Only UPI orders can be confirmed as UPI payments', 400);
+    }
+    if (existing.paymentStatus === 'PAYMENT_CONFIRMED') {
+      throw new AppError('Payment is already confirmed for this order', 400);
+    }
+    assertPaymentTransition(existing.status, 'PAYMENT_CONFIRMED');
+
+    const upiTransactionId = parsed.upiTransactionId || existing.payment?.providerPaymentId || null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.upsert({
+        where: { orderId: existing.id },
+        create: {
+          orderId: existing.id,
+          provider: 'DIRECT_UPI',
+          method: 'UPI',
+          amountPaise: existing.totalAmountPaise,
+          status: 'PAYMENT_CONFIRMED',
+          providerOrderId: existing.orderCode,
+          providerPaymentId: upiTransactionId,
+          paidAt: new Date(),
+        },
+        update: {
+          status: 'PAYMENT_CONFIRMED',
+          providerPaymentId: upiTransactionId,
+          paidAt: new Date(),
+        },
+      });
+
+      await tx.paymentTransaction.create({
+        data: {
+          paymentId: payment.id,
+          eventType: 'UPI_PAYMENT_CONFIRMED',
+          externalRef: upiTransactionId,
+          amountPaise: existing.totalAmountPaise,
+          status: 'PAYMENT_CONFIRMED',
+        },
+      });
+
+      return tx.order.update({
+        where: { id: existing.id },
+        data: {
+          paymentStatus: 'PAYMENT_CONFIRMED',
+          status: 'PAYMENT_CONFIRMED',
+          statusHistory: {
+            create: {
+              fromStatus: existing.status,
+              toStatus: 'PAYMENT_CONFIRMED',
+              changedByUserId: req.user!.id,
+              note: `UPI payment confirmed by ${req.user!.fullName}${
+                upiTransactionId ? ` (UTR ${upiTransactionId})` : ' (no UTR recorded)'
+              }`,
+            },
+          },
+        },
+        include: { items: true, payment: true, statusHistory: { orderBy: { createdAt: 'asc' } } },
+      });
+    });
+
+    await recordAuditLog({
+      actorUserId: req.user!.id,
+      action: 'UPI_PAYMENT_CONFIRMED',
+      entityType: 'Order',
+      entityId: existing.id,
+      metadata: { upiTransactionId, amountPaise: existing.totalAmountPaise },
+      ipAddress: req.ip,
+    });
+
+    sendOrderPushNotification({
+      userId: existing.student.userId,
+      orderId: updated.id,
+      orderCode: updated.orderCode,
+      status: updated.status,
+      deliveryLocationName: updated.deliveryLocationName,
+    }).catch(() => {});
+
+    res.json({ order: sanitizeOrder(updated) });
   } catch (err) {
     next(err);
   }

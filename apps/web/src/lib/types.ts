@@ -238,9 +238,20 @@ export interface AdminPayment extends Payment {
   }>;
 }
 
+export interface UpiPaymentDetails {
+  vpa: string;
+  name: string;
+  amountPaise: number;
+  currency: string;
+  transactionNote: string;
+  intentUrl: string;
+  qrPayload: string;
+}
+
 export interface PaymentInitiateResponse {
   payment: Payment;
-  razorpayTestKeyId: string;
+  /** Direct-UPI details (merchant VPA + intent URL / QR payload). */
+  upi?: UpiPaymentDetails;
   providerOrderId: string;
   amountPaise: number;
   currency: string;
