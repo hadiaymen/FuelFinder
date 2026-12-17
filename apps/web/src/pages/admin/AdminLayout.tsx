@@ -1,23 +1,15 @@
 import { NavLink, Outlet } from 'react-router-dom';
-import {
-  CreditCard,
-  Gauge,
-  IndianRupee,
-  MapPin,
-  ReceiptText,
-  Settings,
-  Users,
-} from 'lucide-react';
+import { MaterialSymbol } from '../../components/MaterialSymbol';
 import { cn } from '../../components/ui/utils';
 
 const items = [
-  { to: '/admin', label: 'Dashboard', icon: <Gauge className="size-4" />, end: true },
-  { to: '/admin/orders', label: 'Orders', icon: <ReceiptText className="size-4" /> },
-  { to: '/admin/students', label: 'Students', icon: <Users className="size-4" /> },
-  { to: '/admin/pricing', label: 'Pricing', icon: <IndianRupee className="size-4" /> },
-  { to: '/admin/payments', label: 'Payments', icon: <CreditCard className="size-4" /> },
-  { to: '/admin/locations', label: 'Locations', icon: <MapPin className="size-4" /> },
-  { to: '/admin/settings', label: 'Settings', icon: <Settings className="size-4" /> },
+  { to: '/admin', label: 'Dashboard', icon: 'dashboard', end: true },
+  { to: '/admin/orders', label: 'Orders', icon: 'receipt_long' },
+  { to: '/admin/students', label: 'Students', icon: 'group' },
+  { to: '/admin/pricing', label: 'Pricing', icon: 'currency_rupee' },
+  { to: '/admin/payments', label: 'Payments', icon: 'credit_card' },
+  { to: '/admin/locations', label: 'Locations', icon: 'location_on' },
+  { to: '/admin/settings', label: 'Settings', icon: 'settings' },
 ];
 
 export function AdminLayout() {
@@ -25,11 +17,11 @@ export function AdminLayout() {
     <div className="space-y-6">
       <div>
         <h1 className="font-serif text-3xl font-bold">Admin</h1>
-        <p className="text-brand-mocha">
-          CampusFuel operations — orders, students, pricing and payments.
+        <p className="text-muted-text">
+          PETRO operations — orders, students, pricing and payments.
         </p>
       </div>
-      <nav className="flex flex-wrap gap-1 rounded-xl border border-brand-warm/40 bg-white p-1.5">
+      <nav className="flex flex-wrap gap-1 rounded-lg border border-light-outline bg-light-surface p-1.5">
         {items.map((item) => (
           <NavLink
             key={item.to}
@@ -39,12 +31,12 @@ export function AdminLayout() {
               cn(
                 'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
                 isActive
-                  ? 'bg-brand-espresso text-brand-cream'
-                  : 'text-brand-espresso/80 hover:bg-brand-cream/70',
+                  ? 'bg-charcoal text-on-charcoal'
+                  : 'text-main-text/80 hover:bg-light-surface-subtle',
               )
             }
           >
-            {item.icon}
+            <MaterialSymbol name={item.icon} size={18} />
             {item.label}
           </NavLink>
         ))}

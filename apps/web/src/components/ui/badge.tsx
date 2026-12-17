@@ -2,17 +2,19 @@ import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from './utils';
 
-// Status badges use the CampusFuel palette only: espresso / mocha / taupe /
-// warm grey, plus a muted brick for failures. No bright green/red accents.
+// Status badges use the Stitch project tokens only: charcoal for default,
+// cyan-blue for live/active states, light-grey for muted, plus the brick
+// red (#B42318) for failures and amber for warnings.
 const badgeVariants = cva(
-  'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors',
+  'inline-flex items-center rounded-full border px-2.5 py-0.5 font-label text-label-md transition-colors',
   {
     variants: {
       variant: {
-        default: 'border-brand-espresso/20 bg-brand-espresso text-brand-cream',
-        secondary: 'border-brand-taupe/40 bg-brand-cream/70 text-brand-espresso',
-        muted: 'border-brand-warm/50 bg-brand-surface text-brand-mocha',
-        outline: 'border-brand-taupe/50 bg-white text-brand-espresso',
+        default: 'border-charcoal/20 bg-charcoal text-on-charcoal',
+        secondary: 'border-light-outline bg-light-surface-container text-main-text',
+        muted: 'border-light-outline bg-light-surface-subtle text-muted-text',
+        outline: 'border-light-outline bg-light-surface text-main-text',
+        active: 'border-cyan-blue/30 bg-cyan-blue text-charcoal',
         destructive: 'border-brand-brick/30 bg-brand-brick/10 text-brand-brick',
         warning: 'border-brand-amber/30 bg-brand-amber/10 text-brand-amber',
       },

@@ -14,6 +14,7 @@ import type {
   QuoteResponse,
   ReleaseInfo,
   ServiceArea,
+  TelegramLog,
   User,
   AppSettings,
 } from './types';
@@ -36,7 +37,7 @@ export class ApiError extends Error {
   }
 }
 
-const TOKEN_KEY = 'campusfuel.token';
+const TOKEN_KEY = 'petro.token';
 
 export function getToken(): string | null {
   try {
@@ -67,7 +68,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   } catch {
     throw new ApiError(
-      'Could not reach the CampusFuel server. Check your connection and try again.',
+      'Could not reach the PETRO server. Check your connection and try again.',
       0,
     );
   }
@@ -287,5 +288,13 @@ export const api = {
     request<{ settings: AppSettings }>('/api/admin/settings', {
       method: 'PATCH',
       body: JSON.stringify(body),
+    }),
+  adminTelegramLogs: async () => {
+    const data = await request<unknown>('/api/admin/telegram/logs');
+    return parseList<TelegramLog>(data, ['logs']);
+  },
+  adminTelegramRetry: (orderId: string) =>
+    request<{ ok: boolean }>(`/api/admin/telegram/retry/${orderId}`, {
+      method: 'POST',
     }),
 };

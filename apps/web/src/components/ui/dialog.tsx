@@ -1,9 +1,9 @@
 import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { MaterialSymbol } from '../MaterialSymbol';
 import { cn } from './utils';
 
-// Adapted from shadcn/ui Dialog (Radix base), restyled to the CampusFuel palette.
+// Adapted from shadcn/ui Dialog (Radix base), restyled to the Stitch project tokens.
 const Dialog = DialogPrimitive.Root;
 const DialogTrigger = DialogPrimitive.Trigger;
 const DialogClose = DialogPrimitive.Close;
@@ -16,7 +16,7 @@ const DialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn('fixed inset-0 z-50 bg-brand-espresso/60 backdrop-blur-sm', className)}
+    className={cn('fixed inset-0 z-50 bg-charcoal/60 backdrop-blur-sm', className)}
     {...props}
   />
 ));
@@ -31,14 +31,14 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-brand-warm/40 bg-white p-6 text-brand-espresso shadow-xl',
+        'fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border border-light-outline bg-light-surface p-6 text-main-text shadow-xl',
         className,
       )}
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md p-1 text-brand-mocha opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-brand-mocha">
-        <X className="size-4" />
+      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md p-1 text-muted-text opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-cyan-blue">
+        <MaterialSymbol name="close" size={18} />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
@@ -65,7 +65,7 @@ const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn('text-lg font-semibold leading-none tracking-tight', className)}
+    className={cn('font-title text-title-md leading-none tracking-tight', className)}
     {...props}
   />
 ));
@@ -77,7 +77,7 @@ const DialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Description
     ref={ref}
-    className={cn('text-sm text-brand-mocha', className)}
+    className={cn('font-body text-body-sm text-muted-text', className)}
     {...props}
   />
 ));

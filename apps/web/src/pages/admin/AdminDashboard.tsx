@@ -99,7 +99,7 @@ export function AdminDashboard() {
                 <CardDescription>{c.label}</CardDescription>
                 <CardTitle className="font-serif text-3xl">{c.value}</CardTitle>
               </CardHeader>
-              <CardContent className="-mt-3 text-sm text-brand-mocha">{c.hint}</CardContent>
+              <CardContent className="-mt-3 text-sm text-muted-text">{c.hint}</CardContent>
             </Card>
           </Link>
         ))}

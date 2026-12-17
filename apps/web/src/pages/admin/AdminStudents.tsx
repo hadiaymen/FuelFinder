@@ -59,7 +59,7 @@ export function AdminStudents() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-1 rounded-xl border border-brand-warm/40 bg-white p-1">
+      <div className="flex flex-wrap gap-1 rounded-xl border border-light-outline bg-light-surface p-1">
         {FILTERS.map((f) => (
           <button
             key={f.id}
@@ -67,8 +67,8 @@ export function AdminStudents() {
             className={cn(
               'rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
               status === f.id
-                ? 'bg-brand-espresso text-brand-cream'
-                : 'text-brand-espresso/80 hover:bg-brand-cream/70',
+                ? 'bg-charcoal text-on-charcoal'
+                : 'text-charcoal/80 hover:bg-light-surface-subtle',
             )}
           >
             {f.label}
@@ -110,11 +110,11 @@ export function AdminStudents() {
                       {s.verificationStatus}
                     </Badge>
                   </div>
-                  <p className="mt-1 text-sm text-brand-mocha">
+                  <p className="mt-1 text-sm text-muted-text">
                     {s.user?.phone} · {s.user?.email}
                     {s.studentIdNumber ? ` · ID ${s.studentIdNumber}` : ''}
                   </p>
-                  <p className="text-xs text-brand-mocha">
+                  <p className="text-xs text-muted-text">
                     {s.department ?? 'No department'} · {s.yearOfStudy ?? '—'} ·{' '}
                     {s.vehicleNumber ?? 'No vehicle'} · Registered {formatDate(s.createdAt)}
                   </p>

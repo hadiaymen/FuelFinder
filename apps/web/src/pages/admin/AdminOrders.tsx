@@ -52,7 +52,7 @@ export function AdminOrders() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1 rounded-xl border border-brand-warm/40 bg-white p-1">
+        <div className="flex flex-wrap gap-1 rounded-xl border border-light-outline bg-light-surface p-1">
           {BUCKETS.map((b) => (
             <button
               key={b.id}
@@ -60,8 +60,8 @@ export function AdminOrders() {
               className={cn(
                 'rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
                 bucket === b.id
-                  ? 'bg-brand-espresso text-brand-cream'
-                  : 'text-brand-espresso/80 hover:bg-brand-cream/70',
+                  ? 'bg-charcoal text-on-charcoal'
+                  : 'text-charcoal/80 hover:bg-light-surface-subtle',
               )}
             >
               {b.label}
@@ -86,7 +86,7 @@ export function AdminOrders() {
         />
       ) : (
         <>
-          <p className="text-sm text-brand-mocha">
+          <p className="text-sm text-muted-text">
             Showing {pageOrders.length} of {orders.length} orders
             {orders.length > PAGE_SIZE ? ` (page ${page} of ${totalPages})` : ''}.
           </p>
@@ -105,7 +105,7 @@ export function AdminOrders() {
               >
                 Previous
               </Button>
-              <span className="text-sm text-brand-mocha">
+              <span className="text-sm text-muted-text">
                 Page {page} of {totalPages}
               </span>
               <Button

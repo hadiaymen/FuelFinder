@@ -1,20 +1,133 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, MapPin, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { DirectUpiPayment } from '../components/DirectUpiPayment';
-import type { Order } from '../lib/types';
-import { formatDateTime, formatLitres, formatPaise, statusLabel } from '../lib/format';
-import { Button } from '../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import { OrderProgress } from '../components/OrderProgress';
+import { MaterialSymbol } from '../components/MaterialSymbol';
+import type { Order, ServiceArea } from '../lib/types';
+import { formatDateTime, formatLitres, formatPaise } from '../lib/format';
 import { Alert, LoadingState } from '../components/ui/feedback';
-import { StatusBadge } from '../components/StatusBadge';
+import { loadLeaflet } from '../lib/leaflet';
+import type { LeafletMap } from '../lib/leaflet';
 
 const POLL_MS = 30000;
 
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Read-only delivery-route map: dashed cyan route from the service-area
+ * centre to the delivery location, with the project's cyan-dot + charcoal
+ * label-chip destination marker. There is NO rider pin — the backend has
+ * no live rider position, so none is drawn. If Leaflet fails to load, the
+ * card falls back to the location name and an honest note.
+ */
+function TrackingMap({
+  order,
+  serviceArea,
+}: {
+  order: Order;
+  serviceArea: ServiceArea | null;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const dest: [number, number] = [order.latitude, order.longitude];
+  const origin: [number, number] | null = serviceArea
+    ? [serviceArea.centerLat, serviceArea.centerLng]
+    : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    let map: LeafletMap | null = null;
+    (async () => {
+      try {
+        const L = await loadLeaflet();
+        if (cancelled || !containerRef.current) return;
+        map = L.map(containerRef.current, {
+          zoomControl: false,
+          attributionControl: true,
+          dragging: false,
+          scrollWheelZoom: false,
+          doubleClickZoom: false,
+          touchZoom: false,
+          keyboard: false,
+        });
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        }).addTo(map);
+        if (origin) {
+          L.polyline([origin, dest], {
+            color: '#12AEEB',
+            weight: 3.5,
+            dashArray: '6 4',
+          }).addTo(map);
+          map.fitBounds(L.latLngBounds([origin, dest]));
+        } else {
+          map.setView(dest, 16);
+        }
+        const marker = L.marker(dest, {
+          icon: L.divIcon({
+            className: '',
+            html: `<div style="position:relative;width:220px;height:28px"><span style="position:absolute;left:0;top:2px;width:24px;height:24px;border-radius:9999px;background:#12AEEB;border:2px solid #fff;box-shadow:0 4px 12px rgba(18,174,235,0.4);display:flex;align-items:center;justify-content:center"><span style="width:8px;height:8px;border-radius:9999px;background:#fff"></span></span><span style="position:absolute;left:32px;top:5px;padding:2px 8px;border-radius:6px;background:#303030;color:#fff;font:500 11px/14px Inter,sans-serif;white-space:nowrap">${escapeHtml(order.deliveryLocationName)}</span></div>`,
+            iconSize: [220, 28],
+            iconAnchor: [14, 14],
+          }),
+        });
+        marker.addTo(map);
+        setTimeout(() => map?.invalidateSize(), 100);
+      } catch (err) {
+        if (!cancelled) {
+          setMapError(
+            err instanceof Error ? err.message : 'The map could not be loaded.',
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      map?.remove();
+      map = null;
+    };
+    // Initialise once; the route is static per order.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <section
+      className="relative h-[168px] w-full overflow-hidden rounded-lg bg-light-surface-subtle shadow-[0_6px_18px_rgba(0,0,0,0.06)]"
+      aria-label="Delivery route map"
+    >
+      <div ref={containerRef} className="h-full w-full" />
+      {mapError && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
+          <MaterialSymbol name="location_on" size={24} className="text-muted-text" />
+          <p className="font-body text-body-sm text-muted-text">
+            {order.deliveryLocationName} — the map could not be loaded ({mapError})
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Order tracking — Stitch 06, rebuilt as React.
+ * Metadata and the 5-step progress come from the REAL backend status
+ * (polled every 30 s; the server has no live push). No fake rider, no
+ * invented ETA: the backend has neither, so neither is shown.
+ */
 export function OrderDetail() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const [order, setOrder] = useState<Order | null>(null);
+  const [serviceArea, setServiceArea] = useState<ServiceArea | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -42,6 +155,23 @@ export function OrderDetail() {
     const t = window.setInterval(() => void load(true), POLL_MS);
     return () => window.clearInterval(t);
   }, [load]);
+
+  // Service-area centre for the route polyline (loaded once; the map
+  // degrades to the delivery point alone if the config is unavailable).
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .publicConfig()
+      .then((cfg) => {
+        if (!cancelled) setServiceArea(cfg.serviceArea);
+      })
+      .catch(() => {
+        /* config unavailable — the map still shows the delivery point */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const cancel = async () => {
     if (!id || !order) return;
@@ -71,146 +201,89 @@ export function OrderDetail() {
   }
 
   const item = order.items?.[0];
+  const qty = item ? formatLitres(item.quantityMlSnapshot) : null;
+
+  // Delivery info: the real location name and the real delivery fee. The
+  // project shows "15–20 mins • Gate 1" — the backend has no ETA and no
+  // gate number, so those are not shown.
+  const deliveryFee =
+    order.deliveryChargePaise > 0
+      ? `Delivery ${formatPaise(order.deliveryChargePaise)}`
+      : 'Free delivery';
+  const paymentText =
+    order.paymentMethod === 'CASH'
+      ? 'Cash on delivery'
+      : order.paymentStatus === 'PAYMENT_CONFIRMED'
+        ? 'Paid • UPI'
+        : order.paymentStatus === 'PAYMENT_FAILED'
+          ? 'Failed • UPI'
+          : 'Pending • UPI';
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <Button variant="ghost" size="sm" asChild className="w-fit">
-        <Link to="/orders">
-          <ArrowLeft className="size-4" /> My orders
-        </Link>
-      </Button>
+    <div className="flex flex-col gap-gutter-xl">
+      {/* Header — Stitch 06 */}
+      <header className="flex items-center justify-between">
+        <button
+          type="button"
+          aria-label="Back to home"
+          onClick={() => navigate('/')}
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-light-surface-subtle text-main-text shadow-[0_4px_12px_rgba(0,0,0,0.05)] transition-colors duration-state-change hover:bg-light-grey"
+        >
+          <MaterialSymbol name="chevron_left" size={20} />
+        </button>
+        <h1 className="font-title text-title-lg text-main-text">Order Tracking</h1>
+        <span className="h-10 w-10" aria-hidden="true" />
+      </header>
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-serif text-3xl font-bold">{order.orderCode}</h1>
-          <p className="text-brand-mocha">
-            Placed {formatDateTime(order.createdAt)} · {order.paymentMethod === 'CASH' ? 'Cash on delivery' : 'UPI'}
-          </p>
+      <TrackingMap order={order} serviceArea={serviceArea} />
+
+      {/* Dark charcoal order metadata card — Stitch 06 */}
+      <article className="flex flex-col gap-gutter-md rounded-lg bg-charcoal p-gutter-lg text-on-charcoal shadow-[0_10px_24px_rgba(48,48,48,0.16)]">
+        <div className="flex items-center justify-between gap-gutter-md">
+          <div className="min-w-0">
+            <p className="font-label text-label-sm text-light-grey">Order ID</p>
+            <h2 className="truncate font-title text-title-lg tabular-nums text-on-charcoal">
+              #{order.orderCode}
+            </h2>
+          </div>
+          <span className="shrink-0 rounded bg-cyan-blue px-3 py-1 font-label text-label-sm tabular-nums text-charcoal">
+            {qty ? `${qty} • ` : ''}
+            {formatPaise(order.totalAmountPaise)}
+          </span>
         </div>
-        <div className="flex items-center gap-2">
-          <StatusBadge status={order.status} />
-          <StatusBadge status={order.paymentStatus} />
-          <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-            <RefreshCw className="size-4" /> Refresh
-          </Button>
+        <div className="grid grid-cols-2 gap-gutter-md border-t border-light-surface/10 pt-gutter-sm">
+          <div className="min-w-0">
+            <p className="font-label text-label-sm text-light-grey">Delivery Info</p>
+            <p className="truncate font-title text-title-sm tabular-nums text-on-charcoal">
+              {order.deliveryLocationName}
+            </p>
+            <p className="font-body text-body-sm text-light-grey">{deliveryFee}</p>
+          </div>
+          <div>
+            <p className="font-label text-label-sm text-light-grey">Payment Status</p>
+            <p className="font-title text-title-sm text-on-charcoal">{paymentText}</p>
+          </div>
         </div>
-      </div>
+      </article>
+
+      {/* Vertical 5-step order progress — Stitch 06 */}
+      <section
+        className="rounded-lg bg-light-grey p-gutter-xl"
+        aria-label="Order progress"
+      >
+        <h3 className="mb-4 font-title text-title-sm text-main-text">Live Status</h3>
+        <OrderProgress
+          status={order.status}
+          statusHistory={order.statusHistory}
+          locationName={order.deliveryLocationName}
+        />
+      </section>
 
       {actionError && (
         <Alert variant="error" title="Action failed">
           {actionError}
         </Alert>
       )}
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Order details</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-brand-mocha">Petrol</span>
-              <span className="font-medium">
-                {item ? `${item.labelSnapshot} (${formatLitres(item.quantityMlSnapshot)})` : '—'}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-brand-mocha">Price per litre</span>
-              <span className="font-medium">{formatPaise(order.pricePerLitrePaiseSnapshot)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-brand-mocha">Delivery charge</span>
-              <span className="font-medium">{formatPaise(order.deliveryChargePaise)}</span>
-            </div>
-            {order.feesPaise > 0 && (
-              <div className="flex justify-between">
-                <span className="text-brand-mocha">Fees</span>
-                <span className="font-medium">{formatPaise(order.feesPaise)}</span>
-              </div>
-            )}
-            {order.discountPaise > 0 && (
-              <div className="flex justify-between">
-                <span className="text-brand-mocha">Discount</span>
-                <span className="font-medium">−{formatPaise(order.discountPaise)}</span>
-              </div>
-            )}
-            <div className="flex justify-between border-t border-brand-warm/40 pt-2 text-base font-semibold">
-              <span>Total</span>
-              <span>{formatPaise(order.totalAmountPaise)}</span>
-            </div>
-            {order.receiptNumber && (
-              <div className="flex justify-between">
-                <span className="text-brand-mocha">Receipt</span>
-                <span className="font-medium">{order.receiptNumber}</span>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Delivery</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <p className="flex items-start gap-2">
-              <MapPin className="mt-0.5 size-4 shrink-0 text-brand-mocha" />
-              <span>
-                {order.deliveryLocationName}
-                {order.deliveryInstructions && (
-                  <span className="block text-brand-mocha">{order.deliveryInstructions}</span>
-                )}
-              </span>
-            </p>
-            {order.googleMapsUrl && (
-              <a
-                href={order.googleMapsUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-brand-mocha underline"
-              >
-                Open in Google Maps <ExternalLink className="size-3.5" />
-              </a>
-            )}
-            <p className="text-brand-mocha">
-              Coordinates: {order.latitude.toFixed(5)}, {order.longitude.toFixed(5)}
-            </p>
-            {order.isSimulated && (
-              <p className="text-brand-mocha">Demo order — simulated payment flow.</p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Status timeline</CardTitle>
-          <CardDescription>
-            Updates automatically every 30 seconds. Live push updates are not available
-            on the server yet, so this page polls instead.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {order.statusHistory.length === 0 ? (
-            <p className="text-sm text-brand-mocha">No status history yet.</p>
-          ) : (
-            <ol className="space-y-3">
-              {order.statusHistory.map((h) => (
-                <li key={h.id} className="flex items-start gap-3">
-                  <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-brand-mocha" />
-                  <div>
-                    <p className="text-sm font-medium">
-                      {h.fromStatus ? `${statusLabel(h.fromStatus)} → ` : ''}
-                      {statusLabel(h.toStatus)}
-                    </p>
-                    {h.note && <p className="text-sm text-brand-mocha">{h.note}</p>}
-                    <p className="text-xs text-brand-mocha">{formatDateTime(h.createdAt)}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </CardContent>
-      </Card>
 
       {order.paymentMethod === 'UPI' &&
         order.paymentStatus === 'PAYMENT_PENDING' &&
@@ -227,12 +300,71 @@ export function OrderDetail() {
         </Alert>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      {/* Details the project has no slot for, kept so real order data is not lost */}
+      {(order.deliveryInstructions || order.receiptNumber || order.googleMapsUrl) && (
+        <section
+          aria-label="Order details"
+          className="flex flex-col gap-gutter-sm rounded-lg bg-light-surface-subtle p-gutter-lg"
+        >
+          <p className="font-body text-body-sm text-muted-text">
+            Placed {formatDateTime(order.createdAt)}
+            {` · Price per litre ${formatPaise(order.pricePerLitrePaiseSnapshot)}`}
+          </p>
+          {order.deliveryInstructions && (
+            <p className="font-body text-body-sm text-main-text">
+              {order.deliveryInstructions}
+            </p>
+          )}
+          {order.receiptNumber && (
+            <p className="font-body text-body-sm text-muted-text">
+              Receipt {order.receiptNumber}
+            </p>
+          )}
+          {order.googleMapsUrl && (
+            <a
+              href={order.googleMapsUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-label text-label-md text-main-text underline"
+            >
+              Open in Google Maps
+              <MaterialSymbol name="open_in_new" size={14} />
+            </a>
+          )}
+        </section>
+      )}
+
+      <div className="flex flex-col gap-gutter-sm">
         {canCancel && (
-          <Button variant="destructive" onClick={() => void cancel()} disabled={busy}>
+          <button
+            type="button"
+            onClick={() => void cancel()}
+            disabled={busy}
+            className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-md bg-light-grey px-6 py-3.5 font-label text-label-lg text-main-text transition-colors duration-state-change hover:bg-light-surface-container disabled:opacity-50"
+          >
+            <MaterialSymbol name="close" size={18} />
             {busy ? 'Cancelling…' : 'Cancel order'}
-          </Button>
+          </button>
         )}
+        <div className="flex gap-gutter-sm">
+          <button
+            type="button"
+            aria-label="Refresh order status"
+            onClick={() => void load()}
+            disabled={loading}
+            className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-md bg-light-grey px-6 py-3.5 font-label text-label-lg text-main-text transition-colors duration-state-change hover:bg-light-surface-container disabled:opacity-50"
+          >
+            <MaterialSymbol name="refresh" size={18} />
+            Refresh
+          </button>
+          <Link
+            to="/orders"
+            className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-md bg-light-grey px-6 py-3.5 font-label text-label-lg text-main-text transition-colors duration-state-change hover:bg-light-surface-container"
+          >
+            <MaterialSymbol name="receipt_long" size={18} />
+            All my orders
+          </Link>
+        </div>
       </div>
     </div>
   );

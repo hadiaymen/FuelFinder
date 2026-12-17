@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { MapPin } from 'lucide-react';
+import { MaterialSymbol } from '../../components/MaterialSymbol';
 import { api, ApiError } from '../../lib/api';
 import type { DeliveryLocation, ServiceArea } from '../../lib/types';
 import { Button } from '../../components/ui/button';
@@ -142,7 +142,7 @@ export function AdminLocations() {
               </div>
             </form>
           ) : (
-            <p className="text-sm text-brand-mocha">No active service area configured.</p>
+            <p className="font-body text-body-sm text-muted-text">No active service area configured.</p>
           )}
         </CardContent>
       </Card>
@@ -158,20 +158,24 @@ export function AdminLocations() {
         </CardHeader>
         <CardContent className="space-y-2">
           {locations.length === 0 && (
-            <p className="text-sm text-brand-mocha">No delivery locations configured.</p>
+            <p className="font-body text-body-sm text-muted-text">No delivery locations configured.</p>
           )}
           {locations.map((loc) => (
             <div
               key={loc.id}
-              className="flex items-start gap-3 rounded-lg border border-brand-warm/40 px-4 py-3"
+              className="flex items-start gap-3 rounded-lg border border-light-outline px-4 py-3"
             >
-              <MapPin className="mt-0.5 size-5 shrink-0 text-brand-mocha" />
+              <MaterialSymbol
+                name="location_on"
+                size={20}
+                className="mt-0.5 shrink-0 text-muted-text"
+              />
               <div>
                 <p className="font-medium">{loc.name}</p>
                 {loc.description && (
-                  <p className="text-sm text-brand-mocha">{loc.description}</p>
+                  <p className="font-body text-body-sm text-muted-text">{loc.description}</p>
                 )}
-                <p className="text-xs text-brand-mocha">
+                <p className="font-body text-body-sm text-muted-text">
                   {loc.latitude.toFixed(5)}, {loc.longitude.toFixed(5)} ·{' '}
                   {loc.isActive === false ? 'Inactive' : 'Active'}
                 </p>

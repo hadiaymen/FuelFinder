@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ExternalLink } from 'lucide-react';
 import { ApiError } from '../lib/api';
 import { initiateUpiPayment, submitUpiReference, upiQrDataUrl } from '../lib/payment';
 import type { Order, UpiPaymentDetails } from '../lib/types';
 import { formatPaise } from '../lib/format';
+import { MaterialSymbol } from './MaterialSymbol';
 import { Button } from './ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Input, Label } from './ui/input';
@@ -85,7 +85,7 @@ export function DirectUpiPayment({
   };
 
   if (loading) {
-    return <p className="text-sm text-brand-mocha">Loading UPI payment details…</p>;
+    return <p className="font-body text-body-sm text-muted-text">Loading UPI payment details…</p>;
   }
 
   if (notConfigured) {
@@ -110,9 +110,16 @@ export function DirectUpiPayment({
   const confirmed = order.paymentStatus === 'PAYMENT_CONFIRMED';
 
   return (
-    <Card>
+    <Card className="border-0 bg-light-grey shadow-none">
       <CardHeader>
-        <CardTitle>Pay by UPI — {formatPaise(upi.amountPaise)}</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          <MaterialSymbol
+            name={confirmed ? 'check_circle' : 'qr_code_2'}
+            size={20}
+            className="shrink-0 text-charcoal"
+          />
+          Pay by UPI — {formatPaise(upi.amountPaise)}
+        </CardTitle>
         <CardDescription>
           Pay {upi.name} directly at <span className="font-mono font-semibold">{upi.vpa}</span>.
           The money goes straight to the merchant&apos;s UPI — no payment gateway is involved.
@@ -131,20 +138,20 @@ export function DirectUpiPayment({
                 <img
                   src={qr}
                   alt={`UPI QR code to pay ${formatPaise(upi.amountPaise)} for order ${upi.transactionNote}`}
-                  className="h-64 w-64 rounded-lg border border-brand-warm/40 bg-white p-2"
+                  className="h-64 w-64 rounded-lg border border-light-outline bg-white p-2"
                 />
               ) : (
-                <p className="text-sm text-brand-mocha">Generating QR code…</p>
+                <p className="font-body text-body-sm text-muted-text">Generating QR code…</p>
               )}
-              <p className="text-center text-sm text-brand-mocha">
+              <p className="text-center font-body text-body-sm text-muted-text">
                 Scan with GPay, PhonePe, Paytm or any UPI app.
               </p>
-              <Button asChild>
+              <Button asChild className="w-full">
                 <a href={upi.intentUrl}>
-                  <ExternalLink className="size-4" /> Pay via UPI app
+                  <MaterialSymbol name="payments" size={18} /> Pay via UPI app
                 </a>
               </Button>
-              <p className="text-center text-xs text-brand-mocha">
+              <p className="text-center font-body text-body-sm text-muted-text">
                 Transaction note: <span className="font-mono">{upi.transactionNote}</span> — it is
                 already included in the payment, so the admin can match it to your order.
               </p>
@@ -160,7 +167,7 @@ export function DirectUpiPayment({
               </Alert>
             )}
 
-            <form onSubmit={(e) => void submit(e)} className="space-y-3 border-t border-brand-warm/40 pt-4">
+            <form onSubmit={(e) => void submit(e)} className="space-y-3 border-t border-light-outline pt-4">
               <div className="space-y-2">
                 <Label htmlFor="utr">I&apos;ve paid — UPI transaction ID / UTR *</Label>
                 <Input
@@ -171,7 +178,7 @@ export function DirectUpiPayment({
                   maxLength={64}
                   required
                 />
-                <p className="text-xs text-brand-mocha">
+                <p className="font-body text-body-sm text-muted-text">
                   Find it in your GPay / PhonePe / Paytm app after paying — usually shown as
                   &ldquo;UPI transaction ID&rdquo; or &ldquo;UTR&rdquo;. Submitting it does not mark
                   the order paid; the admin confirms it after checking the payment.
@@ -182,7 +189,7 @@ export function DirectUpiPayment({
                   {error}
                 </Alert>
               )}
-              <Button type="submit" disabled={submitting || !utr.trim()}>
+              <Button type="submit" className="w-full" disabled={submitting || !utr.trim()}>
                 {submitting ? 'Submitting…' : 'Submit payment reference'}
               </Button>
             </form>

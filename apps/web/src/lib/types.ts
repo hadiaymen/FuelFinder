@@ -257,6 +257,16 @@ export interface PaymentInitiateResponse {
   currency: string;
 }
 
+export interface TelegramLog {
+  id: string;
+  orderId: string;
+  status: string;
+  telegramMessageId?: string | null;
+  errorMessage?: string | null;
+  createdAt: string;
+  order?: { orderCode: string };
+}
+
 export interface ReleaseInfo {
   appName: string;
   version: string;

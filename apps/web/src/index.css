@@ -6,6 +6,73 @@
   color-scheme: light;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
-  @apply bg-brand-surface text-brand-espresso antialiased;
+  @apply bg-light-surface font-body text-main-text antialiased;
+}
+
+/* Material Symbols Outlined — the Stitch project's icon set. The Google
+   Fonts stylesheet supplies the font itself; these rules match the
+   project's inline sizing behaviour. */
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  letter-spacing: normal;
+  text-transform: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Safe-area insets for notched phones (bottom dock, sticky CTAs). */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Splash entrance: soft fade + lift, 550ms. */
+@keyframes petro-fade-lift {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.animate-fade-lift {
+  animation: petro-fade-lift 550ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes petro-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+.animate-fade-out {
+  animation: petro-fade-out 280ms ease-out forwards;
+}
+
+/* Leaflet (loaded from CDN by CampusMap) needs a sized container. */
+.leaflet-container {
+  font-family: Inter, sans-serif;
+  background: #f5f5f5;
 }
