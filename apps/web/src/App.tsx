@@ -1,7 +1,8 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { Layout } from './components/Layout';
+import { Splash } from './components/Splash';
 import { useAuth } from './lib/auth';
 import { LoadingState } from './components/ui/feedback';
 import { Landing } from './pages/Landing';
@@ -74,8 +75,17 @@ function RequireAdmin({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
+  // PETRO splash (Stitch 01) — shown briefly on app boot, then the app.
+  const [splash, setSplash] = useState(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSplash(false), 1000);
+    return () => window.clearTimeout(t);
+  }, []);
+
   return (
-    <Suspense fallback={<LoadingState label="Loading page…" />}>
+    <>
+      {splash && <Splash />}
+      <Suspense fallback={<LoadingState label="Loading page…" />}>
       <Routes>
       <Route element={<Layout />}>
         <Route index element={<Landing />} />
@@ -143,5 +153,6 @@ export default function App() {
       </Route>
     </Routes>
     </Suspense>
+    </>
   );
 }
