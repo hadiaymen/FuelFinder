@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Banknote, ExternalLink, MapPin } from 'lucide-react';
+import { MaterialSymbol } from '../../components/MaterialSymbol';
 import { api, ApiError } from '../../lib/api';
 import type { Order, OrderStatus } from '../../lib/types';
 import { formatDateTime, formatLitres, formatPaise, statusLabel } from '../../lib/format';
@@ -158,14 +158,14 @@ export function AdminOrderDetail() {
     <div className="space-y-6">
       <Button variant="ghost" size="sm" asChild className="w-fit">
         <Link to="/admin/orders">
-          <ArrowLeft className="size-4" /> All orders
+          <MaterialSymbol name="arrow_back" size={16} /> All orders
         </Link>
       </Button>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-serif text-3xl font-bold">{order.orderCode}</h2>
-          <p className="text-brand-mocha">
+          <p className="text-muted-text">
             {order.student?.user
               ? `${order.student.user.fullName} · ${order.student.user.phone}`
               : 'Student details unavailable'}{' '}
@@ -192,29 +192,29 @@ export function AdminOrderDetail() {
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <div className="flex justify-between">
-              <span className="text-brand-mocha">Petrol</span>
+              <span className="text-muted-text">Petrol</span>
               <span className="font-medium">
                 {item ? `${item.labelSnapshot} (${formatLitres(item.quantityMlSnapshot)})` : '—'}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-brand-mocha">Total</span>
+              <span className="text-muted-text">Total</span>
               <span className="font-semibold">{formatPaise(order.totalAmountPaise)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-brand-mocha">Payment</span>
+              <span className="text-muted-text">Payment</span>
               <span className="font-medium">
                 {order.paymentMethod === 'CASH' ? 'Cash on delivery' : 'UPI'} ·{' '}
                 {statusLabel(order.paymentStatus)}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-brand-mocha">Cash collection</span>
+              <span className="text-muted-text">Cash collection</span>
               <span className="font-medium">{order.cashCollectionStatus.replace(/_/g, ' ')}</span>
             </div>
             {order.receiptNumber && (
               <div className="flex justify-between">
-                <span className="text-brand-mocha">Receipt</span>
+                <span className="text-muted-text">Receipt</span>
                 <span className="font-medium">{order.receiptNumber}</span>
               </div>
             )}
@@ -223,9 +223,9 @@ export function AdminOrderDetail() {
                 href={order.googleMapsUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-brand-mocha underline"
+                className="inline-flex items-center gap-1 font-medium text-muted-text underline"
               >
-                Open in Google Maps <ExternalLink className="size-3.5" />
+                Open in Google Maps <MaterialSymbol name="open_in_new" size={14} />
               </a>
             )}
           </CardContent>
@@ -237,18 +237,18 @@ export function AdminOrderDetail() {
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <p className="flex items-start gap-2">
-              <MapPin className="mt-0.5 size-4 shrink-0 text-brand-mocha" />
+              <MaterialSymbol name="location_on" size={16} className="mt-0.5 shrink-0 text-muted-text" />
               <span>
                 {order.deliveryLocationName}
                 {order.deliveryInstructions && (
-                  <span className="block text-brand-mocha">{order.deliveryInstructions}</span>
+                  <span className="block text-muted-text">{order.deliveryInstructions}</span>
                 )}
               </span>
             </p>
-            <p className="text-brand-mocha">
+            <p className="text-muted-text">
               Coordinates: {order.latitude.toFixed(5)}, {order.longitude.toFixed(5)}
             </p>
-            {order.isSimulated && <p className="text-brand-mocha">Demo order.</p>}
+            {order.isSimulated && <p className="text-muted-text">Demo order.</p>}
           </CardContent>
         </Card>
       </div>
@@ -264,15 +264,15 @@ export function AdminOrderDetail() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex justify-between text-sm">
-              <span className="text-brand-mocha">Amount</span>
+              <span className="text-muted-text">Amount</span>
               <span className="font-semibold">{formatPaise(order.totalAmountPaise)}</span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-brand-mocha">Student&apos;s submitted UTR</span>
+              <span className="text-muted-text">Student&apos;s submitted UTR</span>
               <span className="font-mono font-medium">{submittedUtr ?? 'Not submitted yet'}</span>
             </div>
             {order.paymentStatus === 'PAYMENT_CONFIRMED' && (
-              <p className="text-sm text-brand-mocha">
+              <p className="text-sm text-muted-text">
                 Confirmed
                 {submittedUtr ? ` (UTR ${submittedUtr})` : ''}.
               </p>
@@ -292,7 +292,7 @@ export function AdminOrderDetail() {
                 <Button onClick={() => void confirmUpiPayment()} disabled={busy}>
                   {busy ? 'Confirming…' : 'Confirm UPI payment'}
                 </Button>
-                <p className="text-sm text-brand-mocha">
+                <p className="text-sm text-muted-text">
                   Only confirm after you have checked your GPay/bank and the money for this
                   order has actually arrived. A confirmation cannot be undone.
                 </p>
@@ -313,7 +313,7 @@ export function AdminOrderDetail() {
         </CardHeader>
         <CardContent className="space-y-4">
           {options.length === 0 ? (
-            <p className="text-sm text-brand-mocha">
+            <p className="text-sm text-muted-text">
               This order is in a terminal state ({statusLabel(order.status)}) — no further
               transitions.
             </p>
@@ -365,12 +365,12 @@ export function AdminOrderDetail() {
                 </Button>
                 {needsCash && (
                   <Button variant="outline" onClick={() => void collectCash()} disabled={busy}>
-                    <Banknote className="size-4" /> Confirm cash collected
+                    <MaterialSymbol name="payments" size={16} /> Confirm cash collected
                   </Button>
                 )}
               </div>
               {needsCash && (
-                <p className="text-sm text-brand-mocha">
+                <p className="text-sm text-muted-text">
                   This is a cash order and cash has not been collected yet — collect it
                   before completing the delivery.
                 </p>
@@ -386,19 +386,19 @@ export function AdminOrderDetail() {
         </CardHeader>
         <CardContent>
           {order.statusHistory.length === 0 ? (
-            <p className="text-sm text-brand-mocha">No status history yet.</p>
+            <p className="text-sm text-muted-text">No status history yet.</p>
           ) : (
             <ol className="space-y-3">
               {order.statusHistory.map((h) => (
                 <li key={h.id} className="flex items-start gap-3">
-                  <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-brand-mocha" />
+                  <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-muted-text" />
                   <div>
                     <p className="text-sm font-medium">
                       {h.fromStatus ? `${statusLabel(h.fromStatus)} → ` : ''}
                       {statusLabel(h.toStatus)}
                     </p>
-                    {h.note && <p className="text-sm text-brand-mocha">{h.note}</p>}
-                    <p className="text-xs text-brand-mocha">{formatDateTime(h.createdAt)}</p>
+                    {h.note && <p className="text-sm text-muted-text">{h.note}</p>}
+                    <p className="text-xs text-muted-text">{formatDateTime(h.createdAt)}</p>
                   </div>
                 </li>
               ))}

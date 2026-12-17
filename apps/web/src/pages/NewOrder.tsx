@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Banknote, CreditCard, LocateFixed, MapPin } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import { DirectUpiPayment } from '../components/DirectUpiPayment';
-import type { Order, PublicConfig, QuoteResponse } from '../lib/types';
+import { QuantityRing } from '../components/QuantityRing';
+import { CampusMap, distanceMeters } from '../components/CampusMap';
+import type { MapSelection } from '../components/CampusMap';
+import type { Order, PublicConfig, QuantityOption, QuoteResponse } from '../lib/types';
 import { formatLitres, formatPaise, newIdempotencyKey } from '../lib/format';
 import { useAuth } from '../lib/auth';
 import { Button } from '../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
-import { Input, Label, Select, Textarea } from '../components/ui/input';
 import { Alert, LoadingState } from '../components/ui/feedback';
 import {
   Dialog,
@@ -19,28 +19,71 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog';
-import { StatusBadge } from '../components/StatusBadge';
+import { MaterialSymbol } from '../components/MaterialSymbol';
+import { cn } from '../components/ui/utils';
 
-type Step = 'form' | 'quote' | 'created';
+type Step = 'configure' | 'location' | 'checkout' | 'created';
 
+/** Project quantity names/icons, keyed by quantityMl (fallback: backend label). */
+function quantityMeta(q: QuantityOption): { name: string; short: string; icon: string } {
+  switch (q.quantityMl) {
+    case 500:
+      return { name: 'Quick Order', short: 'Quick', icon: 'bolt' };
+    case 1000:
+      return { name: 'Standard Order', short: 'Standard', icon: 'local_gas_station' };
+    case 1500:
+      return { name: 'Extended Order', short: 'Extended', icon: 'water_drop' };
+    case 2000:
+      return { name: 'Maximum Order', short: 'Maximum', icon: 'ev_station' };
+    default:
+      return { name: q.label, short: q.label.split(' ')[0] ?? q.label, icon: 'local_gas_station' };
+  }
+}
+
+const CHARCOAL_CTA =
+  'flex w-full min-h-[52px] items-center justify-center rounded-md bg-charcoal px-6 py-3.5 text-on-charcoal shadow-[0_10px_24px_rgba(48,48,48,0.18)] transition-transform duration-state-change active:scale-[0.98] disabled:opacity-50';
+
+/**
+ * Order flow — Stitch 02/03/04/05 (Order Petrol / Location Selection /
+ * Checkout / Order Success), rebuilt as React.
+ *
+ * configure: quantity chips + radial + mode cards + delivery summary.
+ * location: real Leaflet campus map + bottom sheet (search, approved points,
+ * delivery instructions). checkout: exact quote from the backend + payment
+ * method. created: order ID, delivery PIN (shown once), UPI payment if
+ * applicable.
+ *
+ * The Stitch screens show a "15–20 mins" delivery estimate; the backend has
+ * no ETA field, so the real delivery fee is shown in its place instead.
+ * Duplicate submits are prevented: the Confirm button disables while the
+ * request is in flight, and one idempotency key is generated per checkout
+ * and reused on retry, so a retry cannot create a second order.
+ */
 export function NewOrder() {
   const { verificationStatus } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const incoming = (location.state ?? {}) as {
+    quantityId?: string;
+    quantityMl?: number;
+    locationId?: string;
+  };
+
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
   const [loadingConfig, setLoadingConfig] = useState(true);
 
   const [quantityId, setQuantityId] = useState('');
-  const [locationId, setLocationId] = useState('');
+  const [mapSelection, setMapSelection] = useState<MapSelection | null>(null);
   const [customName, setCustomName] = useState('');
-  const [lat, setLat] = useState('');
-  const [lng, setLng] = useState('');
   const [instructions, setInstructions] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'CASH'>('UPI');
-  const [locating, setLocating] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const [step, setStep] = useState<Step>('form');
+  const [step, setStep] = useState<Step>('configure');
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState('');
   const [order, setOrder] = useState<Order | null>(null);
   const [pin, setPin] = useState<string | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
@@ -52,8 +95,41 @@ export function NewOrder() {
       try {
         const cfg = await api.publicConfig();
         setConfig(cfg);
-        if (cfg.quantities.length > 0) setQuantityId(cfg.quantities[0].id);
-        if (cfg.locations.length > 0) setLocationId(cfg.locations[0].id);
+        const byMl =
+          incoming.quantityMl != null
+            ? cfg.quantities.find((q) => q.quantityMl === incoming.quantityMl)
+            : undefined;
+        const byId =
+          incoming.quantityId != null
+            ? cfg.quantities.find((q) => q.id === incoming.quantityId)
+            : undefined;
+        const preferred =
+          byMl ??
+          byId ??
+          cfg.quantities.find((q) => q.quantityMl === 1500) ??
+          cfg.quantities[0];
+        if (preferred) setQuantityId(preferred.id);
+        if (incoming.locationId) {
+          const loc = cfg.locations.find((l) => l.id === incoming.locationId);
+          if (loc) {
+            setMapSelection({
+              kind: 'location',
+              locationId: loc.id,
+              name: loc.name,
+              latitude: loc.latitude,
+              longitude: loc.longitude,
+            });
+          }
+        } else if (cfg.locations.length > 0) {
+          const first = cfg.locations[0];
+          setMapSelection({
+            kind: 'location',
+            locationId: first.id,
+            name: first.name,
+            latitude: first.latitude,
+            longitude: first.longitude,
+          });
+        }
       } catch (err) {
         setConfigError(
           err instanceof ApiError ? err.message : 'Could not load ordering options.',
@@ -62,73 +138,86 @@ export function NewOrder() {
         setLoadingConfig(false);
       }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const selectedQty = useMemo(
+    () => config?.quantities.find((q) => q.id === quantityId) ?? null,
+    [config, quantityId],
+  );
+  const pricePerLitre = config?.priceConfig?.pricePerLitrePaise ?? null;
+  const ringPrice =
+    pricePerLitre != null && selectedQty
+      ? Math.round((pricePerLitre * selectedQty.quantityMl) / 1000)
+      : 0;
+  const deliveryFee = config?.deliveryCharge?.chargePaise ?? 0;
+
   const selectedLocation = useMemo(
-    () => config?.locations.find((l) => l.id === locationId) ?? null,
-    [config, locationId],
+    () =>
+      mapSelection?.kind === 'location'
+        ? config?.locations.find((l) => l.id === mapSelection.locationId) ?? null
+        : null,
+    [config, mapSelection],
   );
 
-  const coords = useMemo(() => {
-    if (locationId === '__custom__') {
-      const la = Number(lat);
-      const ln = Number(lng);
-      return Number.isFinite(la) && Number.isFinite(ln) ? { latitude: la, longitude: ln } : null;
-    }
-    if (selectedLocation) {
-      return { latitude: selectedLocation.latitude, longitude: selectedLocation.longitude };
-    }
-    return null;
-  }, [locationId, lat, lng, selectedLocation]);
-
   const deliveryName = useMemo(() => {
-    if (locationId === '__custom__') return customName.trim();
-    return selectedLocation?.name ?? '';
-  }, [locationId, customName, selectedLocation]);
+    if (!mapSelection) return '';
+    if (mapSelection.kind === 'custom') return customName.trim();
+    return mapSelection.name;
+  }, [mapSelection, customName]);
 
-  const useMyLocation = () => {
-    if (!navigator.geolocation) {
-      setError('Geolocation is not supported by this browser.');
-      return;
-    }
-    setLocating(true);
-    setError(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocationId('__custom__');
-        setLat(String(pos.coords.latitude.toFixed(6)));
-        setLng(String(pos.coords.longitude.toFixed(6)));
-        setLocating(false);
-      },
-      () => {
-        setError('Could not read your location. Enter latitude and longitude manually.');
-        setLocating(false);
-      },
-      { timeout: 10000 },
+  const locationDescription =
+    selectedLocation?.description ?? 'CUSAT Main Campus';
+
+  const outsideArea =
+    mapSelection?.kind === 'custom' &&
+    config?.serviceArea != null &&
+    distanceMeters(
+      config.serviceArea.centerLat,
+      config.serviceArea.centerLng,
+      mapSelection.latitude,
+      mapSelection.longitude,
+    ) > config.serviceArea.radiusMeters;
+
+  const filteredLocations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return config?.locations ?? [];
+    return (config?.locations ?? []).filter((l) =>
+      `${l.name} ${l.description ?? ''}`.toLowerCase().includes(q),
     );
-  };
+  }, [config, searchQuery]);
 
-  const getQuote = async (e: FormEvent) => {
-    e.preventDefault();
+  const getQuote = async (e?: FormEvent) => {
+    e?.preventDefault();
     setError(null);
-    if (!coords) {
-      setError('Choose a delivery location or enter valid coordinates.');
+    if (!selectedQty) {
+      setError('Choose a petrol quantity.');
       return;
     }
-    if (!deliveryName) {
-      setError('Enter a delivery location name for a custom point.');
+    if (!mapSelection) {
+      setError('Choose a delivery location on the map.');
+      return;
+    }
+    if (mapSelection.kind === 'custom' && !deliveryName) {
+      setError('Enter a name for your custom delivery point.');
+      return;
+    }
+    if (outsideArea) {
+      setError('That point is outside the served campus area — pick an approved delivery point.');
       return;
     }
     setBusy(true);
     try {
       const q = await api.quote({
-        quantityOptionId: quantityId,
-        deliveryLocationId: locationId === '__custom__' ? undefined : locationId,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
+        quantityOptionId: selectedQty.id,
+        deliveryLocationId:
+          mapSelection.kind === 'location' ? mapSelection.locationId : undefined,
+        latitude: mapSelection.latitude,
+        longitude: mapSelection.longitude,
       });
       setQuote(q);
-      setStep('quote');
+      setIdempotencyKey(newIdempotencyKey());
+      setStep('checkout');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not calculate the price.');
     } finally {
@@ -137,22 +226,22 @@ export function NewOrder() {
   };
 
   const createOrder = async () => {
-    if (!coords || !quote) return;
+    if (!mapSelection || !quote || !selectedQty || busy) return;
     setBusy(true);
     setError(null);
     try {
       const res = await api.createOrder({
-        quantityOptionId: quantityId,
-        deliveryLocationId: locationId === '__custom__' ? undefined : locationId,
+        quantityOptionId: selectedQty.id,
+        deliveryLocationId:
+          mapSelection.kind === 'location' ? mapSelection.locationId : undefined,
         deliveryLocationName: deliveryName,
         deliveryInstructions: instructions.trim() || undefined,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
+        latitude: mapSelection.latitude,
+        longitude: mapSelection.longitude,
         paymentMethod,
-        idempotencyKey: newIdempotencyKey(),
+        idempotencyKey,
       });
       setOrder(res.order);
-      // The PIN is returned only in the create-order response. Show it once.
       if (res.order.deliveryPin) {
         setPin(res.order.deliveryPin);
         setPinOpen(true);
@@ -165,11 +254,21 @@ export function NewOrder() {
     }
   };
 
+  const paymentStatusText = (o: Order): string => {
+    if (o.paymentMethod === 'CASH') return 'Cash on delivery';
+    if (o.paymentStatus === 'PAYMENT_CONFIRMED') return 'Paid • UPI';
+    if (o.paymentStatus === 'PAYMENT_FAILED') return 'Failed • UPI';
+    return 'Pending • UPI';
+  };
+
   if (verificationStatus !== 'APPROVED') {
     return (
       <Alert variant="warning" title="Your account is not approved yet">
-        Only approved students can place orders. An administrator needs to verify your
-        account first — check <Link className="underline" to="/orders">My orders</Link>{' '}
+        Only approved students can place orders. An administrator needs to verify
+        your account first — check{' '}
+        <Link className="underline" to="/orders">
+          My orders
+        </Link>{' '}
         for your current status.
       </Alert>
     );
@@ -194,291 +293,687 @@ export function NewOrder() {
     );
   }
 
+  const iconButton =
+    'flex h-10 w-10 items-center justify-center rounded-full bg-light-surface-subtle text-main-text shadow-[0_4px_12px_rgba(0,0,0,0.05)] transition-transform duration-state-change active:scale-95';
+
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <div>
-        <h1 className="font-serif text-3xl font-bold">New petrol order</h1>
-        <p className="text-brand-mocha">
-          Price is calculated exactly before you confirm. Delivery inside the CUSAT SOE
-          service area only.
-        </p>
-      </div>
-
-      {error && (
-        <Alert variant="error" title="Something went wrong">
-          {error}
-        </Alert>
-      )}
-
-      {step === 'form' && (
-        <form onSubmit={getQuote} className="space-y-5">
-          <Card>
-            <CardHeader>
-              <CardTitle>Quantity</CardTitle>
-              <CardDescription>
-                {config.priceConfig
-                  ? `Current price ${formatPaise(config.priceConfig.pricePerLitrePaise)} per litre.`
-                  : 'No active pricing.'}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-2">
-              {config.quantities.map((q) => (
-                <button
-                  key={q.id}
-                  type="button"
-                  onClick={() => setQuantityId(q.id)}
-                  className={`rounded-lg border p-4 text-left transition-colors ${
-                    quantityId === q.id
-                      ? 'border-brand-espresso bg-brand-espresso text-brand-cream'
-                      : 'border-brand-warm/60 bg-white hover:border-brand-mocha'
-                  }`}
-                >
-                  <p className="font-semibold">{q.label}</p>
-                  <p className={`text-sm ${quantityId === q.id ? 'text-brand-cream/80' : 'text-brand-mocha'}`}>
-                    {formatLitres(q.quantityMl)}
-                    {config.priceConfig
-                      ? ` · ${formatPaise(Math.round((config.priceConfig.pricePerLitrePaise * q.quantityMl) / 1000))}`
-                      : ''}
-                  </p>
-                </button>
-              ))}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Delivery location</CardTitle>
-              <CardDescription>
-                {config.serviceArea
-                  ? `Inside ${config.serviceArea.name} (radius ${config.serviceArea.radiusMeters} m).`
-                  : ''}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="location">Campus delivery point</Label>
-                <Select
-                  id="location"
-                  value={locationId}
-                  onChange={(e) => setLocationId(e.target.value)}
-                >
-                  {config.locations.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name}
-                    </option>
-                  ))}
-                  <option value="__custom__">Custom point (enter coordinates)</option>
-                </Select>
-              </div>
-              {locationId === '__custom__' && (
+    <div className="flex flex-1 flex-col justify-between">
+      {/* ---------- CONFIGURE (Stitch 02) ---------- */}
+      {step === 'configure' && (
+        <form onSubmit={(e) => void getQuote(e)} className="flex flex-1 flex-col justify-between">
+          <div className="flex flex-col gap-gutter-xl">
+            <header className="relative flex items-center justify-between">
+              <button
+                type="button"
+                aria-label="Back to home"
+                onClick={() => navigate('/')}
+                className={iconButton}
+              >
+                <MaterialSymbol name="chevron_left" size={20} />
+              </button>
+              <h1 className="font-headline text-title-lg text-main-text">Order Petrol</h1>
+              <button
+                type="button"
+                aria-label="Order options"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((v) => !v)}
+                className={iconButton}
+              >
+                <MaterialSymbol name="more_vert" size={20} />
+              </button>
+              {menuOpen && (
                 <>
-                  <div className="space-y-2">
-                    <Label htmlFor="customName">Location name *</Label>
-                    <Input
-                      id="customName"
-                      value={customName}
-                      onChange={(e) => setCustomName(e.target.value)}
-                      placeholder="e.g. Near Main Gate, SOE"
-                      required
-                    />
+                  <button
+                    type="button"
+                    aria-label="Close menu"
+                    onClick={() => setMenuOpen(false)}
+                    className="fixed inset-0 z-10 cursor-default"
+                  />
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-12 z-20 w-48 rounded-lg bg-light-surface py-1 shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
+                  >
+                    <Link
+                      role="menuitem"
+                      to="/orders"
+                      onClick={() => setMenuOpen(false)}
+                      className="block px-4 py-2.5 font-body text-body-md text-main-text hover:bg-light-surface-subtle"
+                    >
+                      My orders
+                    </Link>
+                    <Link
+                      role="menuitem"
+                      to="/profile"
+                      onClick={() => setMenuOpen(false)}
+                      className="block px-4 py-2.5 font-body text-body-md text-main-text hover:bg-light-surface-subtle"
+                    >
+                      Campus support
+                    </Link>
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label htmlFor="lat">Latitude *</Label>
-                      <Input
-                        id="lat"
-                        inputMode="decimal"
-                        value={lat}
-                        onChange={(e) => setLat(e.target.value)}
-                        placeholder="10.0438"
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="lng">Longitude *</Label>
-                      <Input
-                        id="lng"
-                        inputMode="decimal"
-                        value={lng}
-                        onChange={(e) => setLng(e.target.value)}
-                        placeholder="76.3287"
-                        required
-                      />
-                    </div>
-                  </div>
-                  <Button type="button" variant="outline" size="sm" onClick={useMyLocation} disabled={locating}>
-                    <LocateFixed className="size-4" />
-                    {locating ? 'Reading location…' : 'Use my current location'}
-                  </Button>
                 </>
               )}
-              <div className="space-y-2">
-                <Label htmlFor="instructions">Delivery instructions (optional)</Label>
-                <Textarea
-                  id="instructions"
-                  value={instructions}
-                  onChange={(e) => setInstructions(e.target.value)}
-                  placeholder="e.g. Parked near the library entrance, blue scooter"
-                  maxLength={300}
-                />
-              </div>
-            </CardContent>
-          </Card>
+            </header>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Payment method</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('UPI')}
-                className={`flex items-center gap-3 rounded-lg border p-4 text-left ${
-                  paymentMethod === 'UPI'
-                    ? 'border-brand-espresso bg-brand-espresso text-brand-cream'
-                    : 'border-brand-warm/60 bg-white hover:border-brand-mocha'
-                }`}
-              >
-                <CreditCard className="size-5" />
-                <span>
-                  <span className="block font-semibold">UPI (online)</span>
-                  <span className={`block text-xs ${paymentMethod === 'UPI' ? 'text-brand-cream/80' : 'text-brand-mocha'}`}>
-                    Pay directly to the merchant&apos;s UPI
-                  </span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('CASH')}
-                className={`flex items-center gap-3 rounded-lg border p-4 text-left ${
-                  paymentMethod === 'CASH'
-                    ? 'border-brand-espresso bg-brand-espresso text-brand-cream'
-                    : 'border-brand-warm/60 bg-white hover:border-brand-mocha'
-                }`}
-              >
-                <Banknote className="size-5" />
-                <span>
-                  <span className="block font-semibold">Cash on delivery</span>
-                  <span className={`block text-xs ${paymentMethod === 'CASH' ? 'text-brand-cream/80' : 'text-brand-mocha'}`}>
-                    Pay the delivery person in cash
-                  </span>
-                </span>
-              </button>
-            </CardContent>
-          </Card>
-
-          <Button type="submit" size="lg" className="w-full" disabled={busy || !quantityId}>
-            {busy ? 'Calculating…' : 'Calculate price & continue'}
-          </Button>
-        </form>
-      )}
-
-      {step === 'quote' && quote && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Order summary</CardTitle>
-            <CardDescription>
-              {deliveryName} · {formatLitres(quote.quantityOption.quantityMl)}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <dl className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-brand-mocha">Petrol ({formatLitres(quote.quantityOption.quantityMl)})</dt>
-                <dd className="font-medium">{formatPaise(quote.breakdown.petrolSubtotalPaise)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-brand-mocha">Delivery charge</dt>
-                <dd className="font-medium">{formatPaise(quote.breakdown.deliveryChargePaise)}</dd>
-              </div>
-              {quote.breakdown.feesPaise > 0 && (
-                <div className="flex justify-between">
-                  <dt className="text-brand-mocha">Platform fee</dt>
-                  <dd className="font-medium">{formatPaise(quote.breakdown.feesPaise)}</dd>
-                </div>
-              )}
-              {quote.breakdown.discountPaise > 0 && (
-                <div className="flex justify-between">
-                  <dt className="text-brand-mocha">Discount</dt>
-                  <dd className="font-medium">−{formatPaise(quote.breakdown.discountPaise)}</dd>
-                </div>
-              )}
-              <div className="flex justify-between border-t border-brand-warm/40 pt-2 text-base font-semibold">
-                <dt>Total</dt>
-                <dd>{formatPaise(quote.breakdown.totalAmountPaise)}</dd>
-              </div>
-            </dl>
-            <p className="text-xs text-brand-mocha">
-              Distance from campus centre: {Math.round(quote.distanceMeters)} m ·{' '}
-              {paymentMethod === 'UPI' ? 'UPI payment' : 'Cash on delivery'}
-              {quote.isSimulated ? ' · Demo mode' : ''}
-            </p>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setStep('form')} disabled={busy}>
-                Back
-              </Button>
-              <Button className="flex-1" onClick={() => void createOrder()} disabled={busy}>
-                {busy ? 'Placing order…' : `Place order — ${formatPaise(quote.breakdown.totalAmountPaise)}`}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {step === 'created' && order && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Order {order.orderCode} placed</CardTitle>
-            <CardDescription className="flex flex-wrap items-center gap-2">
-              <StatusBadge status={order.status} />
-              <StatusBadge status={order.paymentStatus} />
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <dl className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-brand-mocha">Total</dt>
-                <dd className="font-semibold">{formatPaise(order.totalAmountPaise)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-brand-mocha">Delivery point</dt>
-                <dd className="font-medium">{order.deliveryLocationName}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-brand-mocha">Payment method</dt>
-                <dd className="font-medium">{order.paymentMethod === 'CASH' ? 'Cash on delivery' : 'UPI'}</dd>
-              </div>
-            </dl>
-
-            {pin && (
-              <Alert variant="info" title="Your delivery PIN — shown once only">
-                <p className="font-mono text-2xl font-bold tracking-[0.3em] text-brand-espresso">
-                  {pin}
-                </p>
-                <p>
-                  Share this PIN with the delivery person when they arrive. It will not be
-                  shown again on this site.
-                </p>
+            {error && (
+              <Alert variant="error" title="Something went wrong">
+                {error}
               </Alert>
             )}
 
+            {/* Quantity chips */}
+            <div
+              className="grid grid-cols-4 gap-gutter-sm"
+              role="radiogroup"
+              aria-label="Petrol quantity"
+            >
+              {config.quantities.map((q) => {
+                const active = q.id === quantityId;
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setQuantityId(q.id)}
+                    className={cn(
+                      'flex min-h-10 items-center justify-center rounded font-label text-label-md tabular-nums transition-colors duration-state-change',
+                      active
+                        ? 'bg-charcoal text-on-charcoal shadow-[0_6px_16px_rgba(48,48,48,0.16)]'
+                        : 'bg-light-surface text-main-text shadow-[0_6px_18px_rgba(0,0,0,0.06)]',
+                    )}
+                  >
+                    {formatLitres(q.quantityMl)}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="text-center">
+              <h2 className="font-title text-title-md text-main-text">Order Configuration</h2>
+            </div>
+
+            {/* Radial quantity controller */}
+            <section
+              className="flex flex-col items-center justify-center py-2"
+              aria-label="Selected Petrol Quantity"
+            >
+              <QuantityRing
+                quantityMl={selectedQty?.quantityMl ?? 0}
+                pricePaise={ringPrice}
+              />
+            </section>
+
+            {/* Mode cards */}
+            <section
+              className="grid grid-cols-4 gap-gutter-sm"
+              aria-label="Quantity presets"
+            >
+              {config.quantities.map((q) => {
+                const meta = quantityMeta(q);
+                const active = q.id === quantityId;
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setQuantityId(q.id)}
+                    className={cn(
+                      'flex flex-col items-center gap-gutter-xs rounded-md p-2.5 transition-colors duration-state-change',
+                      active
+                        ? 'bg-charcoal text-on-charcoal shadow-[0_8px_18px_rgba(48,48,48,0.16)]'
+                        : 'bg-light-grey text-main-text',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'flex h-9 w-9 items-center justify-center rounded-full',
+                        active
+                          ? 'bg-light-surface/15 text-on-charcoal'
+                          : 'bg-light-surface text-charcoal',
+                      )}
+                    >
+                      <MaterialSymbol name={meta.icon} size={18} />
+                    </span>
+                    <span className="font-label text-label-sm">{meta.short}</span>
+                  </button>
+                );
+              })}
+            </section>
+
+            {/* Delivery summary */}
+            <article className="flex w-full flex-col gap-gutter-md rounded-lg bg-light-grey p-gutter-lg text-on-light-grey">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-title text-title-sm text-main-text">Delivery Summary</h3>
+                  <p className="font-body text-body-sm text-muted-text">
+                    {mapSelection?.name ?? 'No location selected'} • {locationDescription}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStep('location')}
+                  className="rounded bg-light-surface px-3 py-1.5 font-label text-label-md text-main-text shadow-[0_2px_8px_rgba(0,0,0,0.05)]"
+                >
+                  Change
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-gutter-md">
+                <div className="flex items-center gap-gutter-sm">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-charcoal text-on-charcoal">
+                    <MaterialSymbol name="check_circle" size={16} />
+                  </span>
+                  <div>
+                    <p className="font-title text-title-sm text-main-text">Available</p>
+                    <p className="font-label text-label-sm text-muted-text">Zone Active</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-gutter-sm">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-charcoal text-on-charcoal">
+                    <MaterialSymbol name="schedule" size={16} />
+                  </span>
+                  <div>
+                    <p className="font-title text-title-sm tabular-nums text-main-text">
+                      {formatPaise(deliveryFee)}
+                    </p>
+                    <p className="font-label text-label-sm text-muted-text">Delivery fee</p>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div className="pt-4">
+            <button
+              type="submit"
+              disabled={busy || !selectedQty || !mapSelection}
+              className={CHARCOAL_CTA}
+            >
+              <span className="font-label text-label-lg">
+                {busy ? 'Calculating…' : 'Continue to Checkout'}
+              </span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* ---------- LOCATION (Stitch 03) ---------- */}
+      {step === 'location' && (
+        <div className="flex flex-1 flex-col">
+          <header className="flex items-center justify-between pb-4">
+            <button
+              type="button"
+              aria-label="Back to order"
+              onClick={() => setStep('configure')}
+              className={iconButton}
+            >
+              <MaterialSymbol name="chevron_left" size={20} />
+            </button>
+            <h1 className="font-headline text-title-lg text-main-text">Select Location</h1>
+            <span className="h-10 w-10" aria-hidden="true" />
+          </header>
+
+          <div className="-mx-page-margin relative min-h-[340px] flex-1 overflow-hidden bg-light-surface-subtle">
+            <CampusMap
+              locations={config.locations}
+              serviceArea={config.serviceArea}
+              selection={mapSelection}
+              onSelect={(sel) => {
+                setMapSelection(sel);
+                if (sel.kind === 'custom') setCustomName(sel.name);
+              }}
+              height={340}
+              flush
+              showLocationList={false}
+            />
+          </div>
+
+          <section className="-mx-page-margin -mb-8 flex flex-col gap-gutter-md rounded-t-xl bg-light-surface px-page-margin pb-7 pt-5 shadow-[0_-8px_24px_rgba(0,0,0,0.06)]">
+            <div className="mx-auto h-1 w-10 rounded-full bg-light-grey" />
+
+            {/* Selected location summary */}
+            <div className="flex items-center gap-gutter-md rounded-lg bg-light-grey p-gutter-lg">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-charcoal text-on-charcoal">
+                <MaterialSymbol name="location_on" size={20} className="text-cyan-blue" />
+              </span>
+              <div className="flex min-w-0 flex-col gap-gutter-xs">
+                <span className="font-label text-label-sm text-muted-text">
+                  Selected Campus Location
+                </span>
+                <h2 className="truncate font-title text-title-md text-main-text">
+                  {mapSelection?.name ?? 'No location selected'}
+                </h2>
+                <p className="font-body text-body-sm text-muted-text">
+                  {mapSelection?.kind === 'custom'
+                    ? `Custom campus point • Delivery ${formatPaise(deliveryFee)}`
+                    : `${locationDescription} • Delivery ${formatPaise(deliveryFee)}`}
+                </p>
+              </div>
+            </div>
+
+            {mapSelection?.kind === 'custom' && (
+              <div className="flex flex-col gap-gutter-xs">
+                <label
+                  htmlFor="customName"
+                  className="font-label text-label-sm text-muted-text"
+                >
+                  Location name
+                </label>
+                <input
+                  id="customName"
+                  type="text"
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  placeholder="e.g. Near Main Gate, SOE"
+                  className="min-h-[44px] w-full rounded border-0 bg-light-surface-subtle px-4 py-2.5 font-body text-body-md text-main-text placeholder:text-muted-text focus:ring-2 focus:ring-cyan-blue"
+                />
+              </div>
+            )}
+
+            {/* Search */}
+            <div className="flex flex-col gap-gutter-xs">
+              <label
+                htmlFor="search-location"
+                className="font-label text-label-sm text-muted-text"
+              >
+                Search campus spot
+              </label>
+              <div className="relative flex items-center">
+                <MaterialSymbol
+                  name="search"
+                  size={18}
+                  className="absolute left-3.5 text-muted-text"
+                />
+                <input
+                  id="search-location"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search hostel, department, or gate"
+                  className="min-h-[44px] w-full rounded border-0 bg-light-surface-subtle py-2.5 pl-10 pr-4 font-body text-body-md text-main-text placeholder:text-muted-text focus:ring-2 focus:ring-cyan-blue"
+                />
+              </div>
+            </div>
+
+            {/* Approved locations list — the accessible equivalent of tapping map markers */}
+            <div
+              className="flex flex-col gap-gutter-sm"
+              role="listbox"
+              aria-label="Approved campus delivery points"
+            >
+              {filteredLocations.map((loc) => {
+                const active =
+                  mapSelection?.kind === 'location' && mapSelection.locationId === loc.id;
+                return (
+                  <button
+                    key={loc.id}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    onClick={() =>
+                      setMapSelection({
+                        kind: 'location',
+                        locationId: loc.id,
+                        name: loc.name,
+                        latitude: loc.latitude,
+                        longitude: loc.longitude,
+                      })
+                    }
+                    className={cn(
+                      'flex items-center justify-between gap-2 rounded bg-light-surface-subtle p-3 text-left',
+                      active && 'ring-2 ring-cyan-blue',
+                    )}
+                  >
+                    <span>
+                      <span className="block font-title text-title-sm text-main-text">
+                        {loc.name}
+                      </span>
+                      {loc.description && (
+                        <span className="block font-body text-body-sm text-muted-text">
+                          {loc.description}
+                        </span>
+                      )}
+                    </span>
+                    {active && (
+                      <MaterialSymbol name="check" size={20} className="shrink-0 text-cyan-blue" />
+                    )}
+                  </button>
+                );
+              })}
+              {filteredLocations.length === 0 && (
+                <p className="font-body text-body-md text-muted-text">
+                  No campus spot matches “{searchQuery}”.
+                </p>
+              )}
+            </div>
+
+            {/* Delivery instructions */}
+            <div className="flex flex-col gap-gutter-xs">
+              <label
+                htmlFor="delivery-notes"
+                className="font-label text-label-sm text-muted-text"
+              >
+                Delivery instructions
+              </label>
+              <input
+                id="delivery-notes"
+                type="text"
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+                placeholder="Add instructions for delivery (optional)"
+                maxLength={300}
+                className="min-h-[44px] w-full rounded border-0 bg-light-surface-subtle px-4 py-2.5 font-body text-body-md text-main-text placeholder:text-muted-text focus:ring-2 focus:ring-cyan-blue"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setStep('configure')}
+              disabled={!mapSelection}
+              className={cn(CHARCOAL_CTA, 'mt-1')}
+            >
+              <span className="font-label text-label-lg">Confirm Location</span>
+            </button>
+          </section>
+        </div>
+      )}
+
+      {/* ---------- CHECKOUT (Stitch 04) ---------- */}
+      {step === 'checkout' && quote && selectedQty && (
+        <div className="flex flex-1 flex-col justify-between">
+          <div className="flex flex-col gap-gutter-xl">
+            <header className="flex items-center justify-between">
+              <button
+                type="button"
+                aria-label="Back to order configuration"
+                onClick={() => setStep('configure')}
+                className={iconButton}
+              >
+                <MaterialSymbol name="chevron_left" size={20} />
+              </button>
+              <h1 className="font-headline text-title-lg text-main-text">Checkout</h1>
+              <span className="h-10 w-10" aria-hidden="true" />
+            </header>
+
+            {error && (
+              <Alert variant="error" title="Something went wrong">
+                {error}
+              </Alert>
+            )}
+
+            {/* Destination strip */}
+            <div className="flex items-center justify-between rounded-lg bg-light-grey p-gutter-lg">
+              <div className="flex items-center gap-gutter-md">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-charcoal text-on-charcoal">
+                  <MaterialSymbol name="location_on" size={20} className="text-cyan-blue" />
+                </span>
+                <div>
+                  <p className="font-label text-label-sm text-muted-text">Delivering to</p>
+                  <p className="font-title text-title-sm text-main-text">{deliveryName}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStep('location')}
+                className="rounded bg-light-surface px-3 py-1.5 font-label text-label-md text-main-text shadow-[0_2px_8px_rgba(0,0,0,0.05)]"
+              >
+                Edit
+              </button>
+            </div>
+
+            {/* Order summary */}
+            <section
+              aria-label="Order summary"
+              className="flex flex-col gap-gutter-md rounded-lg bg-light-surface p-gutter-xl shadow-[0_8px_24px_rgba(0,0,0,0.06)]"
+            >
+              <h2 className="font-title text-title-md text-main-text">Order Summary</h2>
+              <div className="flex flex-col gap-gutter-sm">
+                <div className="flex items-center justify-between">
+                  <span className="font-body text-body-md text-muted-text">Petrol Quantity</span>
+                  <span className="font-title text-title-sm tabular-nums text-main-text">
+                    {formatLitres(quote.quantityOption.quantityMl)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="font-body text-body-md text-muted-text">Petrol Price</span>
+                  <span className="font-title text-title-sm tabular-nums text-main-text">
+                    {formatPaise(quote.breakdown.petrolSubtotalPaise)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="font-body text-body-md text-muted-text">
+                    Campus Delivery Fee
+                  </span>
+                  <span className="font-title text-title-sm tabular-nums text-main-text">
+                    {formatPaise(quote.breakdown.deliveryChargePaise)}
+                  </span>
+                </div>
+                {quote.breakdown.feesPaise > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="font-body text-body-md text-muted-text">Platform fee</span>
+                    <span className="font-title text-title-sm tabular-nums text-main-text">
+                      {formatPaise(quote.breakdown.feesPaise)}
+                    </span>
+                  </div>
+                )}
+                {quote.breakdown.discountPaise > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="font-body text-body-md text-muted-text">
+                      CUSAT Student Discount
+                    </span>
+                    <span className="font-title text-title-sm tabular-nums text-main-text">
+                      −{formatPaise(quote.breakdown.discountPaise)}
+                    </span>
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center justify-between border-t border-light-grey pt-gutter-md">
+                <span className="font-title text-title-md text-main-text">Final Total</span>
+                <span className="font-headline text-headline-md tabular-nums text-main-text">
+                  {formatPaise(quote.breakdown.totalAmountPaise)}
+                </span>
+              </div>
+            </section>
+
+            {/* Payment method */}
+            <section className="flex flex-col gap-gutter-md" aria-label="Payment method">
+              <h2 className="font-title text-title-md text-main-text">Payment Method</h2>
+              <div className="flex flex-col gap-gutter-md" role="radiogroup" aria-label="Select payment method">
+                {(
+                  [
+                    {
+                      id: 'UPI' as const,
+                      title: 'UPI Payment',
+                      sub: 'GPay, PhonePe, or BHIM UPI',
+                      icon: 'qr_code_2',
+                    },
+                    {
+                      id: 'CASH' as const,
+                      title: 'Cash Payment',
+                      sub: 'Pay on campus delivery',
+                      icon: 'payments',
+                    },
+                  ]
+                ).map((m) => {
+                  const active = paymentMethod === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setPaymentMethod(m.id)}
+                      className={cn(
+                        'flex w-full items-center justify-between rounded-lg p-gutter-lg text-left transition-all duration-state-change',
+                        active
+                          ? 'bg-charcoal text-on-charcoal shadow-[0_10px_24px_rgba(48,48,48,0.16)] ring-2 ring-cyan-blue'
+                          : 'bg-light-grey text-on-light-grey',
+                      )}
+                    >
+                      <div className="flex items-center gap-gutter-md">
+                        <span
+                          className={cn(
+                            'flex h-10 w-10 items-center justify-center rounded-full',
+                            active
+                              ? 'bg-light-surface/15 text-on-charcoal'
+                              : 'bg-light-surface text-charcoal',
+                          )}
+                        >
+                          <MaterialSymbol
+                            name={m.icon}
+                            size={20}
+                            className={active ? 'text-cyan-blue' : undefined}
+                          />
+                        </span>
+                        <div>
+                          <p
+                            className={cn(
+                              'font-title text-title-md',
+                              active ? 'text-on-charcoal' : 'text-main-text',
+                            )}
+                          >
+                            {m.title}
+                          </p>
+                          <p
+                            className={cn(
+                              'font-body text-body-sm',
+                              active ? 'text-light-grey' : 'text-muted-text',
+                            )}
+                          >
+                            {m.sub}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={cn(
+                          'flex h-5 w-5 items-center justify-center rounded-full border-2',
+                          active ? 'border-cyan-blue' : 'border-muted-text',
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'h-2.5 w-2.5 rounded-full',
+                            active ? 'bg-cyan-blue' : 'bg-transparent',
+                          )}
+                        />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+
+          <div className="pt-6">
+            <button
+              type="button"
+              onClick={() => void createOrder()}
+              disabled={busy}
+              className={CHARCOAL_CTA}
+            >
+              <span className="font-label text-label-lg">
+                {busy ? 'Placing order…' : 'Confirm Order'}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ---------- CREATED (Stitch 05) ---------- */}
+      {step === 'created' && order && (
+        <div className="flex flex-1 flex-col justify-between">
+          <div className="flex flex-col items-center gap-gutter-xl pt-6">
+            <div className="mt-4 flex h-20 w-20 items-center justify-center rounded-full bg-light-surface-subtle shadow-[0_10px_28px_rgba(0,0,0,0.06)]">
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-cyan-blue/15 text-cyan-blue">
+                <MaterialSymbol name="check_circle" size={32} filled />
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-gutter-xs text-center">
+              <h1 className="font-headline text-headline-lg text-main-text">Order Confirmed</h1>
+              <p className="font-body text-body-md text-muted-text">
+                Your campus fuel request has been received.
+              </p>
+            </div>
+
+            {/* Order ID banner */}
+            <div className="flex w-full items-center justify-between rounded-lg bg-charcoal p-gutter-lg text-on-charcoal shadow-[0_10px_24px_rgba(48,48,48,0.16)]">
+              <div>
+                <p className="font-label text-label-sm text-light-grey">Order ID</p>
+                <p className="font-headline text-headline-md tabular-nums text-on-charcoal">
+                  #{order.orderCode}
+                </p>
+              </div>
+              <span className="rounded bg-cyan-blue px-3 py-1.5 font-label text-label-sm text-charcoal">
+                Confirmed
+              </span>
+            </div>
+
+            {/* Details */}
+            <section
+              aria-label="Confirmed order details"
+              className="flex w-full flex-col gap-gutter-md rounded-lg bg-light-grey p-gutter-xl"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-body text-body-md text-muted-text">Petrol Quantity</span>
+                <span className="font-title text-title-sm tabular-nums text-main-text">
+                  {formatLitres(order.items[0]?.quantityMlSnapshot ?? 0)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-body text-body-md text-muted-text">Delivery Location</span>
+                <span className="font-title text-title-sm text-main-text">
+                  {order.deliveryLocationName}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-body text-body-md text-muted-text">Payment Status</span>
+                <span className="font-title text-title-sm text-main-text">
+                  {paymentStatusText(order)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-light-outline pt-gutter-md">
+                <span className="font-title text-title-md text-main-text">Total Amount</span>
+                <span className="font-headline text-headline-md tabular-nums text-main-text">
+                  {formatPaise(order.totalAmountPaise)}
+                </span>
+              </div>
+            </section>
+
+            {pin && (
+              <div className="w-full rounded-lg bg-light-surface p-gutter-lg shadow-[0_8px_24px_rgba(0,0,0,0.06)]">
+                <p className="font-title text-title-sm text-main-text">Your delivery PIN</p>
+                <p className="mt-1 text-center font-mono text-4xl font-bold tracking-[0.3em] text-main-text">
+                  {pin}
+                </p>
+                <p className="mt-1 text-center font-body text-body-sm text-muted-text">
+                  Shown once — share it only at handover.
+                </p>
+              </div>
+            )}
+
             {order.paymentMethod === 'UPI' && order.paymentStatus === 'PAYMENT_PENDING' && (
-              <DirectUpiPayment order={order} onOrderChange={setOrder} />
+              <div className="w-full">
+                <DirectUpiPayment order={order} onOrderChange={setOrder} />
+              </div>
             )}
             {order.paymentMethod === 'UPI' && order.paymentStatus === 'PAYMENT_CONFIRMED' && (
               <Alert variant="info">Your UPI payment has been confirmed. Thank you!</Alert>
             )}
+          </div>
 
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" asChild>
-                <Link to={`/orders/${order.id}`}>View order</Link>
-              </Button>
-              <Button variant="ghost" onClick={() => navigate('/orders')}>
-                All my orders
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+          <div className="flex flex-col gap-gutter-md pt-6">
+            <Link to={`/orders/${order.id}`} className={CHARCOAL_CTA}>
+              <span className="font-label text-label-lg">Track My Order</span>
+            </Link>
+            <Link
+              to="/"
+              className="flex min-h-[44px] w-full items-center justify-center rounded-md bg-light-surface px-6 py-2.5"
+            >
+              <span className="font-label text-label-lg text-main-text">Back to Home</span>
+            </Link>
+          </div>
+        </div>
       )}
 
       {/* Delivery PIN dialog — shown once at creation */}
@@ -491,7 +986,7 @@ export function NewOrder() {
               your order — keep it safe.
             </DialogDescription>
           </DialogHeader>
-          <p className="text-center font-mono text-4xl font-bold tracking-[0.4em] text-brand-espresso">
+          <p className="text-center font-mono text-4xl font-bold tracking-[0.4em] text-light-on-surface">
             {pin ?? '····'}
           </p>
           <DialogFooter>
@@ -499,13 +994,6 @@ export function NewOrder() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {step !== 'form' && (
-        <p className="flex items-center gap-2 text-sm text-brand-mocha">
-          <MapPin className="size-4" />
-          Track this order from My orders — status refreshes automatically.
-        </p>
-      )}
     </div>
   );
 }

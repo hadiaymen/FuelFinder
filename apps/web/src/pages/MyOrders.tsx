@@ -1,18 +1,51 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { PlusCircle, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
 import type { Order } from '../lib/types';
 import { useAuth } from '../lib/auth';
-import { OrderCard } from '../components/OrderCard';
-import { Button } from '../components/ui/button';
+import { OrderCard, classifyOrder } from '../components/OrderCard';
+import { MaterialSymbol } from '../components/MaterialSymbol';
 import { Alert, EmptyState, LoadingState } from '../components/ui/feedback';
+import { cn } from '../components/ui/utils';
 
 const POLL_MS = 30000; // live tracking is not implemented server-side (Socket.IO
 // is a stub), so the list refreshes on an interval instead.
 
+const TABS = [
+  { id: 'all', label: 'All' },
+  { id: 'active', label: 'Active' },
+  { id: 'completed', label: 'Completed' },
+  { id: 'cancelled', label: 'Cancelled' },
+] as const;
+
+type TabId = (typeof TABS)[number]['id'];
+
+function filterOrders(orders: Order[], tab: TabId): Order[] {
+  switch (tab) {
+    case 'active':
+      return orders.filter((o) => classifyOrder(o) === 'active');
+    case 'completed':
+      return orders.filter((o) => classifyOrder(o) === 'completed');
+    case 'cancelled':
+      return orders.filter((o) => classifyOrder(o) === 'cancelled');
+    default:
+      return orders;
+  }
+}
+
+/**
+ * Order history — Stitch 07, rebuilt as React.
+ * Four filters (All / Active / Completed / Cancelled). The old fifth
+ * "History" tab is gone: this page IS the history screen, so
+ * ?tab=history maps to All.
+ */
 export function MyOrders() {
   const { user, verificationStatus, refresh } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab') ?? 'all';
+  // tab=history (the old fifth tab) maps to All — this page is the history.
+  const activeTab: TabId =
+    rawTab === 'history' ? 'all' : TABS.some((t) => t.id === rawTab) ? (rawTab as TabId) : 'all';
   const [orders, setOrders] = useState<Order[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -36,29 +69,43 @@ export function MyOrders() {
     return () => window.clearInterval(id);
   }, [load]);
 
+  const shown = useMemo(() => filterOrders(orders, activeTab), [orders, activeTab]);
   const pending = verificationStatus === 'PENDING';
   const rejected = verificationStatus === 'REJECTED';
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-serif text-3xl font-bold">My orders</h1>
-          <p className="text-brand-mocha">
-            {user ? `Welcome back, ${user.fullName}.` : ''} Status refreshes automatically
-            every 30 seconds.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-            <RefreshCw className="size-4" /> Refresh
-          </Button>
-          <Button size="sm" asChild disabled={pending || rejected}>
-            <Link to="/order/new">
-              <PlusCircle className="size-4" /> New order
-            </Link>
-          </Button>
-        </div>
+    <div className="flex flex-col gap-gutter-xl">
+      <header className="flex items-center justify-between">
+        <h1 className="font-headline text-headline-md text-main-text">Order History</h1>
+        <span className="font-label text-label-md tabular-nums text-muted-text">
+          {orders.length} {orders.length === 1 ? 'Order' : 'Orders'}
+        </span>
+      </header>
+
+      <div className="flex gap-gutter-sm">
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-md bg-light-grey px-6 py-3.5 font-label text-label-lg text-main-text transition-colors duration-state-change hover:bg-light-surface-container disabled:opacity-50"
+        >
+          <MaterialSymbol name="refresh" size={18} />
+          Refresh
+        </button>
+        <Link
+          to="/order/new"
+          aria-disabled={pending || rejected}
+          onClick={(e) => {
+            if (pending || rejected) e.preventDefault();
+          }}
+          className={cn(
+            'inline-flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-md bg-charcoal px-6 py-3.5 font-label text-label-lg text-on-charcoal shadow-[0_10px_24px_rgba(48,48,48,0.18)] transition-colors duration-state-change',
+            (pending || rejected) && 'pointer-events-none opacity-50',
+          )}
+        >
+          <MaterialSymbol name="add" size={18} />
+          New order
+        </Link>
       </div>
 
       {pending && (
@@ -80,35 +127,71 @@ export function MyOrders() {
         </Alert>
       )}
 
+      <div
+        className="grid grid-cols-4 gap-gutter-sm"
+        role="tablist"
+        aria-label="Filter orders"
+      >
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === t.id}
+            onClick={() =>
+              setSearchParams(t.id === 'all' ? {} : { tab: t.id }, { replace: true })
+            }
+            className={cn(
+              'flex min-h-[36px] items-center justify-center rounded font-label text-label-md transition-colors duration-state-change',
+              activeTab === t.id
+                ? 'bg-charcoal text-on-charcoal shadow-[0_6px_16px_rgba(48,48,48,0.16)]'
+                : 'bg-light-surface text-main-text shadow-[0_6px_18px_rgba(0,0,0,0.06)]',
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       {loading ? (
         <LoadingState label="Loading your orders…" />
       ) : error ? (
         <Alert variant="error" title="Could not load your orders">
           {error}
         </Alert>
-      ) : orders.length === 0 ? (
+      ) : shown.length === 0 ? (
         <EmptyState
-          title="No orders yet"
+          title={
+            orders.length === 0
+              ? 'No orders yet'
+              : `No ${activeTab === 'all' ? '' : activeTab} orders`
+          }
           description={
-            pending
-              ? 'Once an administrator approves your account you can place your first petrol order here.'
-              : 'Your petrol orders will show up here. Place your first order to get started.'
+            orders.length === 0
+              ? pending
+                ? 'Once an administrator approves your account you can place your first petrol order here.'
+                : 'Your petrol orders will show up here. Place your first order to get started.'
+              : 'Orders matching this filter will appear here.'
           }
           action={
+            orders.length === 0 &&
             !pending &&
             !rejected && (
-              <Button asChild>
-                <Link to="/order/new">Place your first order</Link>
-              </Button>
+              <Link
+                to="/order/new"
+                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-md bg-charcoal px-6 py-3.5 font-label text-label-lg text-on-charcoal shadow-[0_10px_24px_rgba(48,48,48,0.18)]"
+              >
+                Place your first order
+              </Link>
             )
           }
         />
       ) : (
-        <div className="space-y-3">
-          {orders.map((o) => (
+        <section className="flex flex-col gap-gutter-md" aria-label="Order transactions">
+          {shown.map((o) => (
             <OrderCard key={o.id} order={o} />
           ))}
-        </div>
+        </section>
       )}
     </div>
   );

@@ -1,16 +1,20 @@
-# CampusFuel — Web Frontend
+# PETRO — Web Frontend
 
-Web frontend for CampusFuel (FuelFinder): campus petrol delivery for CUSAT
-School of Engineering. React + TypeScript + Vite + Tailwind CSS, styled with
-the CampusFuel earthy-luxury palette (espresso / mocha / taupe / warm grey /
-cream) from `apps/mobile/src/theme/colors.ts`. UI primitives follow the
-shadcn/ui (Radix base) pattern — `cva` variants + Radix Slot/Dialog — adapted
-to this design system; cosscom/ui (Base UI) was compared and not used, so the
-app has a single primitive base (Radix).
+Web frontend for PETRO (formerly CampusFuel / FuelFinder): campus petrol
+delivery for CUSAT School of Engineering. React + TypeScript + Vite +
+Tailwind CSS, styled to the PETRO Stitch design system
+(`~/workspace/research/petro-rebrand/stitch/stitch_campus_fuel_design_system/`):
+charcoal `#2C2C2E`, sky-blue `#0099FF`, soft-grey `#EAEAEA`, muted-slate
+`#6E6E73`, white; Plus Jakarta Sans (headings/numbers), Inter (labels/body),
+JetBrains Mono (order IDs/codes). Tagline: "Fuel when you need it". UI
+primitives follow the shadcn/ui (Radix base) pattern — `cva` variants +
+Radix Slot/Dialog — adapted to this design system; cosscom/ui (Base UI) was
+compared and not used, so the app has a single primitive base (Radix).
 
 ## Backend
 
-Live API: `https://petro-zqb6.onrender.com` (Render service `petro`).
+Live API: `https://petro-zqb6.onrender.com` (Render service `petro` — the
+service name is deliberately unchanged; only the user-facing brand changed).
 The app calls the backend through a **same-origin `/api` proxy** so the
 browser never hits the backend's CORS allow-list:
 
@@ -24,37 +28,50 @@ backend directly, e.g. local development against a local backend on
 
 ## Features
 
-- **Public landing**: live service status, price per litre, delivery charge,
-  service area, quantities and campus delivery points from
-  `GET /api/public/config` — with an honest error state when the server is
-  unhealthy instead of fake data.
-- **Student**: register / login (JWT in localStorage), account verification
-  state, place an order (quote → create → delivery PIN shown once), my
-  orders with 30-second polling refresh (live push is not implemented
-  server-side — Socket.IO is a stub), order detail with status timeline and
-  cancel, real Razorpay UPI checkout when the backend has a key configured.
+- **Splash** (Stitch 01): PETRO mark + tagline, shown briefly on app boot.
+- **Student home** (Stitch 03): greeting, live price per litre, charcoal
+  hero card (selected quantity, delivery fee, total), quantity tiles with
+  live prices, campus map tab, dark bottom-nav dock (Home / Orders /
+  History / Profile).
+- **Order flow** (Stitch 06): radial quantity + price display, real Leaflet
+  + OpenStreetMap campus map with approved delivery points and device
+  geolocation (campus-boundary validation), checkout with the exact backend
+  quote, UPI or Cash, delivery PIN shown once. Duplicate submits are
+  prevented (button disables while submitting + one idempotency key per
+  checkout).
+- **Order tracking** (Stitch 08): progress ring + stage tiles derived from
+  the real backend status (polled every 30 s — live push is not implemented
+  server-side; Socket.IO is a stub). No fake live map movement.
+- **Orders / history / profile**: filter tabs (all / active / completed /
+  cancelled / history), payment details, student details, verification
+  status, support, privacy & terms, logout.
 - **Admin**: dashboard overview, orders with bucket filters and pagination,
   order status changes (allowed transitions only; 4-digit PIN required to
   complete; cash collection confirmation), student verification, pricing and
-  quantity management, payment records, service-area and locations, service
-  settings.
-- **Payments**: real flow through `POST /api/payments/initiate` + Razorpay
-  Checkout, confirmed only when the order flips to `PAYMENT_CONFIRMED` via
-  the server webhook. If the backend has no Razorpay key configured (it
-  falls back to `rzp_test_demo_key`), the UI says so honestly instead of
-  opening a fake checkout. The demo `/simulate-upi` endpoint is deliberately
-  **not** exposed in the UI.
+  quantity management, payment records (including submitted UTRs + Confirm
+  UPI payment), service-area and locations, service settings, Telegram
+  notification logs with retry.
+- **Payments — Direct UPI (no gateway, no Razorpay)**: `POST
+  /api/payments/initiate` returns the merchant UPI ID + intent URL + QR
+  payload; the customer submits the UTR; the admin confirms only after
+  checking their own GPay/bank. Submitting a UTR never marks an order paid.
+- **Auth**: email + password + admin approval (see OTP note below). No OTP
+  screen is faked.
+
+## OTP
+
+The spec asks for OTP verification, but the backend has no OTP provider
+(no SMS/email OTP service, no Twilio/MSG91 account) and no new paid account
+was created for this work. The existing email + password + admin-approval
+flow is kept, and no OTP screen is shown. Wiring real OTP needs a provider
+account and a backend change — intentionally not done here.
 
 ## Known gaps (backend)
 
-- No delivery-operator API exists, so there is no delivery-operator UI.
+- No delivery-operator API exists, so there is no delivery-operator UI and
+  no live courier tracking.
 - Socket.IO real-time tracking is a stub server-side; the web app polls.
-- The live backend's database-backed endpoints currently return 500 (the
-  production Prisma client is generated from the SQLite schema while the
-  database is Postgres — see the audit report). Until that is fixed, the
-  landing page shows its error state and ordering cannot work against the
-  live backend. The frontend itself is verified against a local backend
-  (see `~/workspace/research/backend-audit/FuelFinder-WEB-IMPLEMENTATION.md`).
+- No password-reset flow exists in the backend.
 
 ## Development
 
@@ -76,3 +93,12 @@ npm run build
 ```
 
 `vercel.json` holds the `/api` proxy rewrites and the SPA fallback.
+
+## Rebrand notes
+
+Renamed (user-facing): package name `campusfuel-web` → `petro-web`,
+app name, browser title, PWA manifest + icons, splash, nav, auth screens,
+admin branding, docs, localStorage token key `campusfuel.token` →
+`petro.token` (existing sessions sign in again once). Deliberately left
+unchanged: Render service name (`petro`), Vercel project, backend API
+paths, database, QR routes (`/api/public/qr/*`).

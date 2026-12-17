@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { PetroLogoTile, PetroWordmark } from '../components/PetroMark';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Input, Label } from '../components/ui/input';
@@ -43,10 +44,14 @@ export function Login() {
   };
 
   return (
-    <div className="mx-auto max-w-md">
+    <div className="mx-auto w-full max-w-md space-y-6">
+      <div className="flex flex-col items-center gap-4 pt-4">
+        <PetroLogoTile size={72} />
+        <PetroWordmark compact />
+      </div>
       <Card>
         <CardHeader>
-          <CardTitle className="font-serif text-2xl">Log in</CardTitle>
+          <CardTitle className="font-headline text-headline-md">Log in</CardTitle>
           <CardDescription>
             Students log in with their mobile number. Administrators use their admin
             email.
@@ -85,9 +90,9 @@ export function Login() {
             <Button type="submit" className="w-full" disabled={busy}>
               {busy ? 'Logging in…' : 'Log in'}
             </Button>
-            <p className="text-center text-sm text-brand-mocha">
-              New to CampusFuel?{' '}
-              <Link to="/register" className="font-medium text-brand-espresso underline">
+            <p className="text-center font-body text-body-sm text-muted-text">
+              New to PETRO?{' '}
+              <Link to="/register" className="font-medium text-main-text underline">
                 Create a student account
               </Link>
             </p>

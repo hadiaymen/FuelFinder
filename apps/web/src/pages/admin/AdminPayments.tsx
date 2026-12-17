@@ -55,9 +55,9 @@ export function AdminPayments() {
                   {p.order?.orderCode ?? 'Unknown order'}
                 </Link>
                 <StatusBadge status={p.status} />
-                <span className="text-xs text-brand-mocha">{p.provider}</span>
+                <span className="text-xs text-muted-text">{p.provider}</span>
               </div>
-              <p className="mt-1 text-sm text-brand-mocha">
+              <p className="mt-1 text-sm text-muted-text">
                 {p.order?.student?.user
                   ? `${p.order.student.user.fullName} · ${p.order.student.user.phone}`
                   : 'Student unknown'}{' '}
@@ -66,7 +66,7 @@ export function AdminPayments() {
                 {p.verifiedViaWebhook ? ' · Webhook verified' : ''}
               </p>
               {p.transactions && p.transactions.length > 0 && (
-                <p className="text-xs text-brand-mocha">
+                <p className="text-xs text-muted-text">
                   {p.transactions.length} transaction event
                   {p.transactions.length === 1 ? '' : 's'} · latest:{' '}
                   {p.transactions[0].eventType}
@@ -77,7 +77,7 @@ export function AdminPayments() {
           </CardContent>
         </Card>
       ))}
-      <p className="text-sm text-brand-mocha">
+      <p className="text-sm text-muted-text">
         Payment statuses: {statusLabel('PAYMENT_CONFIRMED')} means money was confirmed
         (webhook or cash collection); simulated payments in demo mode are marked by
         their provider.

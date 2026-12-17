@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { PetroLogoTile, PetroWordmark } from '../components/PetroMark';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Input, Label } from '../components/ui/input';
@@ -62,13 +63,18 @@ export function Register() {
   };
 
   return (
-    <div className="mx-auto max-w-lg">
+    <div className="mx-auto w-full max-w-lg space-y-6">
+      <div className="flex flex-col items-center gap-4 pt-4">
+        <PetroLogoTile size={72} />
+        <PetroWordmark compact />
+      </div>
       <Card>
         <CardHeader>
-          <CardTitle className="font-serif text-2xl">Create a student account</CardTitle>
+          <CardTitle className="font-headline text-headline-md">Create a student account</CardTitle>
           <CardDescription>
             CUSAT School of Engineering students only. Your account needs administrator
-            verification before you can place orders.
+            verification before you can place orders. PETRO does not use OTP codes —
+            sign in with the password you set here.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -180,9 +186,9 @@ export function Register() {
             <Button type="submit" className="w-full" disabled={busy}>
               {busy ? 'Creating account…' : 'Create account'}
             </Button>
-            <p className="text-center text-sm text-brand-mocha">
+            <p className="text-center font-body text-body-sm text-muted-text">
               Already have an account?{' '}
-              <Link to="/login" className="font-medium text-brand-espresso underline">
+              <Link to="/login" className="font-medium text-main-text underline">
                 Log in
               </Link>
             </p>

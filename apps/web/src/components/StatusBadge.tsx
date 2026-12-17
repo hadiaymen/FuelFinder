@@ -15,7 +15,7 @@ export function StatusBadge({ status }: { status: string }) {
     case 'ADMIN_REVIEWING':
       return <Badge variant="warning">{statusLabel(status)}</Badge>;
     case 'DELIVERY_IN_PROGRESS':
-      return <Badge variant="secondary">{statusLabel(status)}</Badge>;
+      return <Badge variant="active">{statusLabel(status)}</Badge>;
     default:
       return <Badge variant="muted">{statusLabel(status)}</Badge>;
   }

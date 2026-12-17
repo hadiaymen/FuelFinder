@@ -187,16 +187,16 @@ export function AdminPricing() {
         </CardHeader>
         <CardContent className="space-y-2">
           {quantities.length === 0 && (
-            <p className="text-sm text-brand-mocha">No quantity options configured.</p>
+            <p className="text-sm text-muted-text">No quantity options configured.</p>
           )}
           {quantities.map((q) => (
             <div
               key={q.id}
-              className="flex items-center justify-between gap-3 rounded-lg border border-brand-warm/40 px-4 py-3"
+              className="flex items-center justify-between gap-3 rounded-lg border border-light-outline px-4 py-3"
             >
               <div>
                 <span className="font-medium">{q.label}</span>
-                <span className="ml-2 text-sm text-brand-mocha">
+                <span className="ml-2 text-sm text-muted-text">
                   {(q.quantityMl / 1000).toFixed(q.quantityMl % 1000 === 0 ? 0 : 2)} L
                 </span>{' '}
                 <Badge variant={q.isActive === false ? 'muted' : 'default'}>
